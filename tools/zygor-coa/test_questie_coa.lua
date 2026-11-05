@@ -524,6 +524,328 @@ do
 	assert(Count(QDB.QueryNPCSingle(3430, "spawns"), 40) == 1, "the restore keeps the unknown quest giver's pin")
 end
 
+-- Modules/QuestieLearner.lua, Redridge Goulash (scoutHeadshot): objectives pointed at the wrong mobs. An item objective
+-- going up was tied to the last kill and saved at that objective's position, loot was credited to the current target
+-- and replaced the item's database drops, and those drops were added as creature objectives, moving every objective
+-- along by one (objectives are paired with the quest log by position, creatures first).
+do
+	local Stub = setmetatable({}, {})
+	getmetatable(Stub).__index = function() return Stub end
+	getmetatable(Stub).__call = function() return Stub end
+	local compiledItems = { [1080] = { name = "Tough Condor Meat", npcDrops = { 428 } },
+	                        [1081] = { name = "Crisp Spider Meat", npcDrops = { 442 } },
+	                        [814] = { name = "Flask of Oil", npcDrops = { 114 } } }
+	local compiledQuests = { [92] = { [3] = { { 1080 }, { 1081 } } }, [150] = { [3] = { { 814 } } } }
+	local objectiveData = { [92] = { { Type = "item", Id = 1080 }, { Type = "item", Id = 1081 } },
+	                        [7] = { { Type = "monster", Id = 6 } } }
+	local itemFields = { name = 1, npcDrops = 2, objectDrops = 3 }
+	local itemOverrides, questOverrides = {}, {}
+	local QDB = { itemDataOverrides = itemOverrides, questDataOverrides = questOverrides, npcDataOverrides = {},
+	              objectDataOverrides = {}, private = { itemCache = {}, questCache = {}, npcCache = {}, objectCache = {} },
+	              QueryNPCSingle = function() end, QueryObjectSingle = function() end,
+	              QueryItemSingle = function(id, key) -- like the DB handle: an override's field wins whenever it holds data
+	                  local o, field = itemOverrides[id], itemFields[key]
+	                  if o and field and o[field] ~= nil and not (type(o[field]) == "table" and next(o[field]) == nil) then return o[field] end
+	                  return compiledItems[id] and compiledItems[id][key]
+	              end,
+	              QueryQuestSingle = function(id, key) return key == "objectives" and compiledQuests[id] or nil end,
+	              GetQuest = function(id) return objectiveData[id] and { ObjectiveData = objectiveData[id] } or nil end }
+	local modules = { QuestieDB = QDB, QuestiePlayer = { currentQuestlog = {} } }
+	local saved = { settings = { enabled = true, learnNpcs = true, learnObjects = true, learnItems = true, learnQuests = true,
+	                             minConfidencePins = 1, dataSourceMode = "auto" },
+	                npcs = {}, quests = {}, items = {}, objects = {} }
+	local env = setmetatable({}, { __index = function(_, k) if _G[k] ~= nil then return _G[k] end return Stub end })
+	env._G = env
+	env.QuestieLoader = { CreateModule = function(_, n) modules[n] = modules[n] or { private = {} }; return modules[n] end,
+	                      ImportModule = function(_, n) modules[n] = modules[n] or setmetatable({ private = {} }, getmetatable(Stub)); return modules[n] end }
+	env.Questie = setmetatable({ Debug = function() end, dbLearner = { global = saved }, db = { char = {}, profile = {}, global = {} } },
+	                           { __index = function() return Stub end })
+	env.QuestieCompat = {}
+	env.GetTime = function() return 100 end
+	env.time = os.time
+	local logQuest, logObjective
+	local targetDead = false
+	env.GetNumQuestLogEntries = function() return 1 end
+	env.QuestieCompat.GetQuestLogTitle = function() return nil, nil, nil, false, nil, nil, nil, logQuest end
+	env.GetNumQuestLeaderBoards = function() return 1 end
+	env.GetQuestLogLeaderBoard = function() return logObjective[1], logObjective[2], false end
+	env.UnitGUID = function() return "0xF130000000000001" end
+	env.UnitName = function() return "Tarantula" end
+	env.UnitIsDead = function() return targetDead end
+	env.GetNumLootItems = function() return 1 end
+	env.GetLootSlotInfo = function() return nil, "Odd Part" end
+	env.GetLootSlotLink = function() return "|Hitem:9003:0|h[Odd Part]|h" end
+	env.GetItemInfo = function() return "Odd Part", nil, nil, 1, 1, nil, nil, nil, nil, nil, nil, 12, 1 end
+	local ok, err = pcall(Load, core .. "Modules/QuestieLearner.lua", env)
+	assert(ok, "QuestieLearner.lua loads: " .. tostring(err))
+	local QL = modules.QuestieLearner
+	local function Drops(id) return QDB.QueryItemSingle(id, "npcDrops") end
+	local function Reload() for id in pairs(itemOverrides) do itemOverrides[id] = nil end; for id in pairs(questOverrides) do questOverrides[id] = nil end; QL:InjectLearnedData() end
+
+	-- a wrong credit: condor meat looted with a whelp targeted
+	QL:LearnItem(1080, "Tough Condor Meat", 1, 1, 12)
+	QL:LearnItemDrop(1080, 441)
+	assert(#Drops(1080) == 1 and Drops(1080)[1] == 428, "the database's drops stay when a learned one comes in (got " .. tostring(Drops(1080)[1]) .. ")")
+	assert(saved.items[1080][2][1] == 441, "the learned drop is still recorded")
+	Reload()
+	assert(#Drops(1080) == 1 and Drops(1080)[1] == 428, "and after a /reload")
+	assert(itemOverrides[1080] ~= saved.items[1080], "an override is a copy of the learned record (plugins write into overrides)")
+
+	-- an item the database has no drops for still learns them, live and after a /reload
+	QL:LearnItem(9001, "Odd Gizmo", 1, 1, 12)
+	QL:LearnItemDrop(9001, 777)
+	QL:LearnItemDrop(9001, 778)
+	assert(#Drops(9001) == 2 and Drops(9001)[1] == 777 and Drops(9001)[2] == 778, "an item without database drops learns them")
+	Reload()
+	assert(#Drops(9001) == 2, "and keeps them after a /reload")
+
+	-- drops a plugin supplied count as the database's
+	itemOverrides[9002] = { "CoA Item", { 500 } }
+	QL:LearnItem(9002, "CoA Item", 1, 1, 12)
+	QL:LearnItemDrop(9002, 600)
+	assert(#Drops(9002) == 1 and Drops(9002)[1] == 500, "a plugin's drops stay too")
+
+	-- an item that starts a quest doesn't bring its learned drops along
+	QL:LearnQuest(9201, { [11] = 1080 })
+	assert(#Drops(1080) == 1 and Drops(1080)[1] == 428, "a quest-starting item keeps the database's drops")
+
+	-- learned drops don't become creature objectives (that would move every objective along by one)
+	saved.quests[92] = { [10] = { [3] = { { 1080 }, { 1081 } } } }
+	QL:LearnItemDrop(1081, 428)
+	assert(saved.quests[92][10][1] == nil, "a new drop adds no creature objective")
+	QL:LearnNPC(441, "Black Dragon Whelp", 5, nil, nil, nil, 50, 50, 40)
+	assert(saved.quests[92][10][1] == nil, "a newly learned NPC adds none")
+	QL:LearnQuest(9200, { [10] = { [3] = { { 1080 } } } })
+	assert(saved.quests[9200][10][1] == nil, "a newly learned quest adds none")
+
+	-- an objective going up, with a kill just before it
+	local function Progress(questId, objType, text, killedNpc)
+		logQuest = questId
+		QL.private.prevObjCounts[questId] = nil
+		logObjective = { text .. ": 0/5", objType }
+		QL:OnQuestLogUpdate()
+		QL.private.recentKills.latest = { credited = true, ts = os.time(), npcId = killedNpc, name = "Mob", x = 50, y = 50, zoneId = 40 }
+		logObjective = { text .. ": 1/5", objType }
+		QL:OnQuestLogUpdate()
+		QL.private.recentKills.latest = nil
+	end
+	Progress(92, "item", "Crisp Spider Meat", 428)
+	assert(saved.quests[92].objIndex == nil, "looting spider meat just after killing a condor doesn't make it a condor objective")
+	Progress(7, "monster", "Kobold Vermin slain", 6)
+	assert(saved.quests[7] and saved.quests[7].objIndex and saved.quests[7].objIndex[1].id == 6, "a kill objective still learns its mob")
+	Progress(9100, "item", "Odd Part", 700)
+	assert(saved.quests[9100] and saved.quests[9100].objIndex and saved.quests[9100].objIndex[1].id == 700, "an item objective with no known data still learns the kill")
+
+	-- loot is only credited to a dead target
+	QL.ResolveNpcIdFromGuidAndName = function() return 442, "Creature" end
+	QL:OnLootOpened()
+	assert(saved.items[9003] and saved.items[9003][2] == nil, "a living target gets no credit for the loot")
+	targetDead = true
+	QL:OnLootOpened()
+	assert(saved.items[9003][2] and saved.items[9003][2][1] == 442, "a dead target does")
+
+	-- what older versions saved is cleared on load: objective mappings named after one of the quest's items, and drop links
+	saved.quests[103] = { [10] = { [1] = { { 114, "Flask of Oil" }, { 6, "" } }, [3] = { { 814 } } },
+	                      objIndex = { [1] = { type = "monster", id = 114, text = "Flask of Oil" } } }
+	saved.quests[150] = { objIndex = { [1] = { type = "monster", id = 5, text = "Flask of Oil" } } }
+	saved.quests[93] = { [10] = { [1] = { { 441, "" }, { 999, "Real Mob slain" } }, [3] = { { 1080 } } },
+	                     objIndex = { [2] = { type = "monster", id = 999, text = "Real Mob slain" } } }
+	saved.quests[94] = { [10] = { [1] = { { 441, "" } }, [3] = { { 1080 } } } }
+	Reload()
+	local q = saved.quests[103]
+	assert(q.objIndex == nil and #q[10][1] == 1 and q[10][1][1][1] == 6, "the item objective's saved mob is cleared, a real kill objective stays")
+	assert(saved.quests[150].objIndex == nil, "the quest's item objectives also come from the database")
+	q = saved.quests[93]
+	assert(#q[10][1] == 1 and q[10][1][1][1] == 999 and q.objIndex[2].id == 999, "a drop link is cleared, a real kill objective stays")
+	assert(saved.quests[94][10][1] == nil, "a list left empty goes away, so nothing moves along")
+
+	-- stock items only arrive with the database plugins, after the first InjectLearnedData, so it can't name them yet:
+	-- the cleanup runs again from Stage 3, on the saved record and on a separate override
+	local flask = compiledItems[814]
+	compiledItems[814] = nil
+	local function Mapped() return { [1] = { type = "monster", id = 114, text = "Flask of Oil" } } end
+	saved.quests[151] = { [10] = { [3] = { { 814 } } }, objIndex = Mapped() }
+	saved.quests[152] = { [10] = { [3] = { { 814 } } }, objIndex = Mapped() }
+	Reload()
+	assert(saved.quests[151].objIndex ~= nil, "the first load can't name the item yet")
+	questOverrides[152] = { [10] = { [1] = { { 114, "Flask of Oil" } }, [3] = { { 814 } } }, objIndex = Mapped() }
+	QDB.private.questCache[151] = "cached"
+	compiledItems[814] = flask
+	QL:ForgetLearnedItemObjectiveMobs()
+	assert(saved.quests[151].objIndex == nil, "once the plugins' data is in, the saved mapping is cleared")
+	assert(QDB.private.questCache[151] == nil, "and the quest is rebuilt without it")
+	assert(questOverrides[152].objIndex == nil and questOverrides[152][10][1] == nil, "a separate override is cleared too")
+	local init = assert(io.open(core .. "Modules/QuestieInit.lua", "rb"))
+	local initText = init:read("*a")
+	init:close()
+	local stage3 = initText:sub((assert(initText:find("QuestieInit.Stages[3] =", 1, true))))
+	local _, called = stage3:find("QuestieLearner:OnPluginDataLoaded()", 1, true)
+	local compiled = stage3:find("QuestieDB:Initialize()", 1, true)
+	local nextStage = stage3:find("QuestieInit.Stages[4]", 1, true)
+	assert(called and compiled and called > compiled and (not nextStage or called < nextStage), "Stage 3 runs the cleanup after the plugins and the database")
+
+	-- Learner Only is unchanged
+	saved.settings.dataSourceMode = "learner"
+	saved.quests[104] = { [10] = { [1] = { { 114, "Flask of Oil" } }, [3] = { { 814 } } },
+	                      objIndex = { [1] = { type = "monster", id = 114, text = "Flask of Oil" } } }
+	Reload()
+	assert(saved.quests[104].objIndex and #saved.quests[104][10][1] == 1, "Learner Only keeps its mappings")
+	assert(itemOverrides[1080][2] and itemOverrides[1080][2][1] == 441, "Learner Only uses the learned drops")
+	saved.quests[153] = { [10] = { [3] = { { 814 } } }, objIndex = Mapped() }
+	QL:ForgetLearnedItemObjectiveMobs()
+	assert(saved.quests[153].objIndex ~= nil, "Learner Only keeps its mappings from Stage 3 too")
+	saved.quests[95] = { [10] = { [3] = { { 1080 } } } }
+	QL:LearnItemDrop(1080, 442)
+	assert(saved.quests[95][10][1] and saved.quests[95][10][1][1][1] == 441 and saved.quests[95][10][1][2][1] == 442, "Learner Only still links drops to quests")
+	Progress(92, "item", "Crisp Spider Meat", 428)
+	assert(saved.quests[92].objIndex and saved.quests[92].objIndex[1].id == 428, "Learner Only still ties item objectives to kills")
+
+	-- the database plugins' data lives in the overrides and isn't in the Stage 1 snapshot: once it's in, no learner
+	-- setting or mode change may restore that snapshot (it wiped all stock data until a /reload)
+	saved.settings.dataSourceMode = "auto"
+	QL:ApplyDataSourceMode()
+	itemOverrides[7000] = { "Stock Item", { 123 } }
+	saved.quests[154] = { [10] = { [3] = { { 814 } } }, objIndex = Mapped() }
+	QL:OnPluginDataLoaded()
+	assert(saved.quests[154].objIndex == nil, "the plugins' data arriving runs the cleanup")
+	for _, mode in ipairs({ "learner", "static", "none", "auto" }) do
+		saved.settings.dataSourceMode = mode
+		QL:ApplyDataSourceMode()
+		assert(itemOverrides[7000] and itemOverrides[7000][1] == "Stock Item", "stock data survives a switch to " .. mode)
+	end
+	local popup
+	env.StaticPopup_Show = function(name) popup = name end
+	QL:ClearAllData()
+	assert(popup == "QUESTIE_RELOAD", "resetting learned data asks for a reload")
+	assert(itemOverrides[7000], "and doesn't wipe the stock data")
+	assert(next(saved.quests) == nil, "and the learned data is gone")
+	local options = assert(io.open(core .. "Modules/Options/DatabaseTab/QuestieOptionsDatabase.lua", "rb"))
+	local optionsText = options:read("*a")
+	options:close()
+	local setter = optionsText:sub((assert(optionsText:find("settings.dataSourceMode = v", 1, true))))
+	setter = setter:sub(1, (assert(setter:find("end,", 1, true))))
+	assert(setter:find('StaticPopup_Show("QUESTIE_RELOAD")', 1, true) and not setter:find("ApplyLearnerMode", 1, true),
+		"changing Data Source Mode asks for a reload instead of applying in session")
+end
+
+-- Compat/HBD.lua: for maps Questie has no size for, the only backup is a real HereBeDragons library. It used to scan
+-- every global table and take the first with a mapData field, so another addon's table in a different format
+-- crashed the tracker every 5 seconds ("arithmetic on local 'width' (a table value)", Raf, Dire Maul).
+do
+	local Stub = setmetatable({}, {})
+	getmetatable(Stub).__index = function() return Stub end
+	getmetatable(Stub).__call = function() return Stub end
+	local function LoadHBD(globals, libs, extraMaps)
+		local env = setmetatable({}, { __index = function(_, k)
+			if _G[k] ~= nil then return _G[k] end
+			if k ~= "mapData" then return Stub end
+		end })
+		env._G = env
+		env.GetCVar = function() return "0" end
+		env.LibStub = function(name) return libs and libs[name] end
+		local maps = { [1411] = { 5000, 3000, 1000, 500, instance = 1 }, [999] = { 0, 0, 0, 0, instance = -1 } }
+		for id, data in pairs(extraMaps or {}) do maps[id] = data end
+		env.QuestieCompat = { UiMapData = maps, worldMapData = {} }
+		for name, value in pairs(globals or {}) do env[name] = value end
+		Load(core .. "Compat/HBD.lua", env)
+		return env.QuestieCompat.HBD, env
+	end
+	-- the entry from the error report: a list of tables plus named sizes of 0
+	local function ForeignEntry()
+		local entry = { width = 0, height = 0, xOffset = 0, yOffset = 0 }
+		for i = 1, 15 do entry[i] = {} end
+		return entry
+	end
+	-- the table itself: Astrolabe's global WorldMapSize, shipped with Zygor, answers every missing key with that entry
+	local function AstrolabeMaps()
+		local zeroData
+		zeroData = { xOffset = 0, height = 0, yOffset = 0, width = 0, __index = function() return zeroData end }
+		setmetatable(zeroData, zeroData)
+		for i = 1, 15 do zeroData[i] = zeroData end
+		return setmetatable({}, zeroData), zeroData
+	end
+	local function NoPosition(hbd, zone, why)
+		local x, y, instance = hbd:GetWorldCoordinatesFromZone(-0.01, -0.01, zone)
+		assert(x == nil and y == nil and instance == nil, why .. ": no world position")
+		x, y = hbd:GetZoneCoordinatesFromWorld(100, 100, zone)
+		assert(x == nil and y == nil, why .. ": no zone position")
+	end
+
+	-- Astrolabe's table is never used, whether it loaded after Questie (the report) or before
+	local hbd, env = LoadHBD()
+	env.WorldMapSize = AstrolabeMaps()
+	NoPosition(hbd, 234, "Astrolabe's table, loaded later")
+	local maps, zeroData = AstrolabeMaps()
+	hbd = LoadHBD({ WorldMapSize = maps })
+	NoPosition(hbd, 234, "Astrolabe's table, loaded first")
+	assert(zeroData[1] == zeroData and zeroData[2] == zeroData, "the bounds override leaves Astrolabe's table alone")
+
+	-- Questie's own maps still convert both ways, and a map with no size still gives nothing
+	local x, y, instance = hbd:GetWorldCoordinatesFromZone(0.5, 0.5, 1411)
+	assert(x == -1500 and y == -1000 and instance == 1, "a known map still converts to world coordinates")
+	x, y = hbd:GetZoneCoordinatesFromWorld(-1500, -1000, 1411)
+	assert(x == 0.5 and y == 0.5, "a known map still converts back")
+	NoPosition(hbd, 999, "a map with no size")
+
+	-- a real library still fills in missing maps
+	hbd = LoadHBD(nil, { ["HereBeDragons-2.0"] = { mapData = { [234] = { 1000, 500, 200, 100, instance = 1 } } } })
+	x, y, instance = hbd:GetWorldCoordinatesFromZone(0.5, 0.5, 234)
+	assert(x == -300 and y == -150 and instance == 1, "a real library still fills in a missing map")
+	x, y = hbd:GetZoneCoordinatesFromWorld(-300, -150, 234)
+	assert(x == 0.5 and y == 0.5, "a real library's map still converts back")
+
+	-- map data in the wrong format counts as no data, wherever it comes from
+	hbd = LoadHBD(nil, { ["HereBeDragons-2.0"] = { mapData = { [234] = ForeignEntry() } } },
+		{ [235] = ForeignEntry(), [236] = { 100, 100 } })
+	NoPosition(hbd, 234, "wrong format in a library")
+	NoPosition(hbd, 235, "wrong format in Questie's own table")
+	NoPosition(hbd, 236, "bounds missing from Questie's own table")
+
+	-- pins are placed from the map's size when they were drawn: if something resizes the map afterwards (Mapster, Raf and
+	-- ChaOs: off-mark until the map is reopened), they're redrawn as soon as the size differs, and only then
+	local redraws, onUpdate, visible = 0, nil, false
+	local width, height, scale = 1000, 660, 1
+	local updateFrame = setmetatable({ SetScript = function(_, name, fn) if name == "OnUpdate" then onUpdate = fn end end },
+		{ __index = function() return function() return Stub end end })
+	LoadHBD({
+		CreateFrame = function() return updateFrame end,
+		QuestieLoader = { ImportModule = function()
+			return { GetScaleValue = function() redraws = redraws + 1; return 1 end, utils = { RescaleIcon = function() end } }
+		end },
+		WorldMapFrame = { IsVisible = function() return visible end },
+		WorldMapButton = { GetScale = function() return scale end, GetWidth = function() return width end,
+		                   GetHeight = function() return height end },
+	})
+	local function Tick() pcall(onUpdate, updateFrame, 0.01) end -- the minimap half has no game behind it here
+	assert(onUpdate, "the pin frame has its update handler")
+	Tick()
+	assert(redraws == 0, "a closed map isn't redrawn")
+	visible = true
+	Tick()
+	assert(redraws == 1, "the first frame with the map open sets the size")
+	Tick()
+	Tick()
+	assert(redraws == 1, "an unchanged map isn't redrawn (got " .. redraws .. ")")
+	width = 800
+	Tick()
+	assert(redraws == 2, "a new width redraws")
+	height = 500
+	Tick()
+	assert(redraws == 3, "a new height redraws")
+	scale = 0.8
+	Tick()
+	assert(redraws == 4, "a new scale redraws")
+	Tick()
+	assert(redraws == 4, "and once is enough")
+	visible = false
+	width = 1000
+	Tick()
+	assert(redraws == 4, "a map resized while closed waits")
+	visible = true
+	Tick()
+	assert(redraws == 5, "and is redrawn when it opens")
+end
+
 -- AscensionLoader.lua: registers the plugin at PLAYER_LOGIN only on Ascension.
 local function Registers(realm, ascensionClient)
 	local env = Env(realm, ascensionClient)
@@ -544,4 +866,4 @@ end
 assert(Registers("Nozdormu", true) == "Ascension", "the Ascension plugin registers on CoA")
 assert(Registers("Nozdormu", false) == nil, "the Ascension plugin stays off on a stock client")
 
-print("Questie-X CoA regression passed (detection, maps, pins, runtime mode, turn-ins, tracker re-link, DB init window, kill-credit ids, arrow targets, tracker empty line, learned spawns, mode switch, quest giver guesses)")
+print("Questie-X CoA regression passed (detection, maps, pins, runtime mode, turn-ins, tracker re-link, DB init window, kill-credit ids, arrow targets, tracker empty line, learned spawns, mode switch, quest giver guesses, item objectives, foreign map data)")

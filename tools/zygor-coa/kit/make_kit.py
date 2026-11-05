@@ -75,17 +75,30 @@ TARGETS = {
         # Switching Data Source Mode back to Auto or Static called a DeepCopy that was never assigned (QuestieLearner.lua).
         # A quest giver hovered over or targeted from a distance got a second pin where the player stood, and learned
         # points pulled database positions toward them (QuestieLearner.lua, QuestieQuestPrivates.lua).
+        # The backup for maps with no size scanned every global table for a mapData field, so another addon's table in
+        # a different format crashed the tracker, and the bounds override wrote into that addon's data (HBD.lua).
+        # Item objectives going up were tied to the last kill and saved by objective position, loot credited to the current
+        # target replaced an item's database drops, and those drops became creature objectives, shifting every objective
+        # along by one (QuestieLearner.lua). Saved mappings from older versions are cleared on load.
+        # The clearing runs again from Stage 3, because stock items can't be looked up until the plugins have loaded
+        # (QuestieInit.lua, QuestieLearner.lua).
+        # Learner settings and mode changes restored a snapshot from before the plugins loaded, wiping all stock data until
+        # a /reload; that no longer happens, and a mode change or data reset asks for a reload (QuestieLearner.lua,
+        # QuestieInit.lua, QuestieOptionsDatabase.lua).
+        # World map pins kept the map's old size when something resized it after they were drawn (HBD.lua).
         'pristine': {rel: os.path.join(ADDONS, 'Questie-X', '_CoA_original', rel)
                      for rel in ('Modules/QuestieServer.lua', 'Compat/Compat.lua',
                                  'Modules/FramePool/QuestieFramePool.lua', 'Modules/QuestieInit.lua',
                                  'Modules/Quest/QuestieQuest.lua', 'Database/QuestieDB.lua',
                                  'Modules/QuestieLearner.lua', 'Modules/Quest/QuestieQuestPrivates.lua',
                                  'Modules/Arrow/QuestieArrow.lua', 'Compat/HBD.lua',
-                                 'Modules/Tracker/QuestieTracker.lua')},
+                                 'Modules/Tracker/QuestieTracker.lua',
+                 'Modules/Options/DatabaseTab/QuestieOptionsDatabase.lua')},
         'edit': ['Modules/QuestieServer.lua', 'Compat/Compat.lua', 'Modules/FramePool/QuestieFramePool.lua',
                  'Modules/QuestieInit.lua', 'Modules/Quest/QuestieQuest.lua', 'Database/QuestieDB.lua',
                  'Modules/QuestieLearner.lua', 'Modules/Quest/QuestieQuestPrivates.lua',
-                 'Modules/Arrow/QuestieArrow.lua', 'Compat/HBD.lua', 'Modules/Tracker/QuestieTracker.lua'],
+                 'Modules/Arrow/QuestieArrow.lua', 'Compat/HBD.lua', 'Modules/Tracker/QuestieTracker.lua',
+                 'Modules/Options/DatabaseTab/QuestieOptionsDatabase.lua'],
         'copy': [],
     },
     'questiedb': {
