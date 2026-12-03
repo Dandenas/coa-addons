@@ -6,7 +6,10 @@
 -- checks the whole build and changes nothing when it doesn't fit. The builds go to level 60, so the
 -- link is trimmed to the talent points the character has: both trees are cut back together, each
 -- keeping the start of its own order, until the game accepts the link, and then each tree is
--- topped up with further picks while they still fit (the trees have separate point pools).
+-- topped up pick by pick (the trees have separate point pools). A pick the game refuses there is
+-- skipped and the ones after it are still tried, so one talent a game update moved out of the
+-- build's reach doesn't end the load. Skipped picks get one more try at the end, since the points
+-- placed after them may have opened their row; the chat line names the ones still left out.
 -- Trimming one tree on its own doesn't work: talents the game grants by itself depend on picks in
 -- both (Time's Aeon of Resilience needs the class talent Accelerated Recovery).
 -- Ascension Sidekick's per-pick levels are not used here: they are not learning requirements and
@@ -133,15 +136,21 @@ function ZTAC:LoadBuild()
 		switched = true
 	end
 
-	-- One attempt: the first c class and s spec picks. The spec's automatic talents normally come
-	-- from the window's current build; after a switch they may be missing, so a refused link is
-	-- tried once more with them included.
+	-- One attempt: the first c class and s spec picks, less the ones the game refused while topping
+	-- up (skip). The spec's automatic talents normally come from the window's current build; after a
+	-- switch they may be missing, so a refused link is tried once more with them included.
 	-- Every attempt is recorded for /ztacoa debug.
 	local log = { spec = spec, level = level, switched = switched, attempts = {} }
 	self.lastLoad = log
 	local refusal
+	local classSkip, specSkip = {}, {}
+	local function Chosen(picks, n, skip)
+		local out = {}
+		for i = 1, n do if not skip[i] then out[#out + 1] = picks[i] end end
+		return out
+	end
 	local function Try(c, s)
-		local parts = { { picks = classPicks, count = c }, { picks = specPicks, count = s } }
+		local parts = { { picks = Chosen(classPicks, c, classSkip) }, { picks = Chosen(specPicks, s, specSkip) } }
 		for attempt = 1, (#autos > 0 and 2 or 1) do
 			if attempt == 2 then parts[3] = { picks = autos } end
 			local link = self:MakeBuildLink(parts)
@@ -166,13 +175,44 @@ function ZTAC:LoadBuild()
 			break
 		end
 	end
-	-- ...then each tree topped up while its next pick still fits. The last accepted attempt is what
-	-- the window holds, so the counts always match it.
+	-- ...then each tree topped up pick by pick; a refused pick is skipped. c and s stay at the last
+	-- accepted pick, so the last accepted attempt is what the window holds.
 	if loaded then
-		while c < #classPicks and Try(c + 1, s) do c = c + 1 end
-		while s < #specPicks and Try(c, s + 1) do s = s + 1 end
+		for i = c + 1, #classPicks do
+			if Try(i, s) then c = i else classSkip[i] = refusal or {} end
+		end
+		for i = s + 1, #specPicks do
+			if Try(c, i) then s = i else specSkip[i] = refusal or {} end
+		end
+		-- One more try for each skipped pick, in order: a row opens at 0, 8 or 23 points spent in its
+		-- tree, so a pick refused early may fit once the points after it are in. A refused try changes
+		-- nothing, so the window still holds the last accepted attempt.
+		for _, tree in ipairs({ { classSkip, c }, { specSkip, s } }) do
+			local skip = tree[1]
+			for i = 1, tree[2] do
+				if skip[i] then
+					local was = skip[i]
+					skip[i] = nil
+					if not Try(c, s) then skip[i] = refusal or was end
+				end
+			end
+		end
 	end
-	log.loaded, log.c, log.s = loaded, c, s
+	-- Refused picks before the last accepted one were skipped (the build can't reach them); the
+	-- refused ones after it are most likely waiting for talent points.
+	local count, skipped, skipRefusal = 0, {}, nil
+	for _, tree in ipairs({ { classPicks, c, classSkip }, { specPicks, s, specSkip } }) do
+		for i = 1, tree[2] do
+			if tree[3][i] then
+				local pick = tree[1][i]
+				skipped[#skipped + 1] = pick.n .. ((pick.rank or 1) > 1 and (" rank " .. pick.rank) or "")
+				skipRefusal = skipRefusal or tree[3][i]
+			else
+				count = count + 1
+			end
+		end
+	end
+	log.loaded, log.c, log.s, log.skipped = loaded, c, s, skipped
 
 	if not loaded and switched then Call(api.CancelPendingBuild) end -- back to where it was
 	self.loading = nil
@@ -182,13 +222,16 @@ function ZTAC:LoadBuild()
 		Say("|cffff4040couldn't load the " .. spec .. " build:|r " .. Reason(refusal))
 		return false
 	end
-	local available = #classPicks + #specPicks
-	local msg = ("loaded %d of the %s build's %d picks (level %d)"):format(c + s, spec, CountPicks(build), level)
-	if c + s < available then
-		msg = msg .. (", the other %d need more talent points"):format(available - (c + s))
+	local waiting = #classPicks + #specPicks - count - #skipped
+	local msg = ("loaded %d of the %s build's %d picks (level %d)"):format(count, spec, CountPicks(build), level)
+	if waiting > 0 then
+		msg = msg .. (", the other %d need more talent points"):format(waiting)
+	end
+	if #skipped > 0 then
+		msg = msg .. (". |cffff4040Skipped|r %s: %s"):format(table.concat(skipped, ", "), Reason(skipRefusal))
 	end
 	Say(msg .. ". Review the talent window, then |cff5fb85fSave Changes|r or Undo.")
-	return true, c + s
+	return true, count
 end
 
 -- The last load, for troubleshooting (/ztacoa debug): what was tried and what the game said.
@@ -211,6 +254,7 @@ function ZTAC:DescribeLastLoad()
 	end
 	if first then lines[#lines + 1] = Line("first refused:", first) end
 	if last and last ~= first then lines[#lines + 1] = Line("last refused:", last) end
+	if log.skipped and #log.skipped > 0 then lines[#lines + 1] = "skipped: " .. table.concat(log.skipped, ", ") end
 	return lines
 end
 

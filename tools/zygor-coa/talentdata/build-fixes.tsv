@@ -1,0 +1,16 @@
+# Hand-made fixes for builds the game's tree no longer fits, applied by build_ztacoa_data.py after it has
+# resolved Sidekick's picks and before it adds free parents, orders the picks and checks every build.
+# Tab-separated: class token, spec, path, action, node, other node, note, ranks (add only, default 1).
+#   add   NODE  OTHER   take NODE (all `ranks` of them) right before OTHER (at the end if OTHER is empty)
+#   drop  NODE          leave NODE out (all its ranks)
+#   swap  NODE  OTHER   take OTHER in place of NODE
+# The note is the panel's "why" for an added or swapped talent, and goes into resolve-report.txt.
+RANGER	Archery	specPath	add	31284	34136	Added: Deadshot and Neurotoxin Arrow hang from Opportunist in the game's tree now. It also raises Precision Shot's crit chance on enemies above 80% health.
+RANGER	Archery	specPath	drop	29148		Left out to pay for Opportunist: it only adds to Hunting Shot's ricochets, a side branch of this Precision Shot build.
+MONK	Crusader	specPath	swap	12361	7024	Takes Holy Tempest's point: Holy Tempest now needs Tyr's Blessing and Scarlet Secrets first, and Focused hangs from Templar's Might, which adds damage against Condemned enemies.
+SUNCLERIC	Valkyrie	specPath	add	30681	29509	Added with the build's spare point: Knight of Dawn hangs from it in the game's tree now. It adds Holy damage when you fulfil your Vow.
+CULTIST	Dreadnought	specPath	swap	33893	7614	Takes Malignant Armor's point: Malignant Armor now hangs from Entropic Retaliation and the build has no point for both. Avoiding attacks now raises your crit and dodge chance.
+SUNCLERIC	Blessings	specPath	add	34001	34042	Added with the build's spare point: the last row needs 23 points in this tree, and without Blazing Chariot and Pure Heart the build had 22. Radiant Cascade now bounces to more allies.
+NECROMANCER	Rime	specPath	add	4615	29317	Added with the build's spare point: the last row needs 23 points in this tree and the build had 22 above it. Your Skeletal Warriors and Rogues now add to Ice Barrage's damage.
+PROPHET	Vizier	specPath	add	7734	30073	Added with the build's spare point: the last row needs 23 points in this tree and the build had 22 above it. Serpent's Fang and Alkahest now heal more nearby allies.
+BARBARIAN	Ancestry	specPath	add	34309	34311	Added with the build's 2 spare points: the last row needs 23 points in this tree and the build had 21 above it. Cheaper Spirit spells and longer Shouts.	2

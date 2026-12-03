@@ -200,12 +200,27 @@ function ZTAC:Evaluate()
 	local budget = self:GetPointBudget() -- shared: class picks spend ae, spec picks te
 	local classRows, classDone, classTotal = self:EvaluatePath(build.classPath, level, budget)
 	local specRows, specDone, specTotal = self:EvaluatePath(build.specPath, level, budget)
+	-- What the remaining picks don't need is beyond the build, free to spend on anything: some builds plan
+	-- fewer points than level 60 gives, where a talent they used is no longer in the game.
+	local spare = budget and (budget.ae > 0 or budget.te > 0) and { ae = budget.ae, te = budget.te } or nil
 	return {
 		className = cls.name, spec = spec, autoSpec = auto, detectedSpec = self:DetectSpec(),
 		role = build.role, keystone = build.keystone, level = level,
 		class = { rows = classRows, done = classDone, total = classTotal },
 		spec_ = { rows = specRows, done = specDone, total = specTotal },
+		complete = classTotal + specTotal > 0 and classDone == classTotal and specDone == specTotal,
+		spare = spare,
 	}
+end
+
+-- "1 talent point", "2 ability points", "1 ability + 1 talent points"; nil when nothing is spare.
+function ZTAC:SpareText(spare)
+	if not spare then return nil end
+	local parts = {}
+	if spare.ae > 0 then parts[#parts + 1] = spare.ae .. " ability" end
+	if spare.te > 0 then parts[#parts + 1] = spare.te .. " talent" end
+	if #parts == 0 then return nil end
+	return table.concat(parts, " + ") .. (spare.ae + spare.te == 1 and " point" or " points")
 end
 
 function ZTAC:Refresh()

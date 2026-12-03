@@ -176,6 +176,17 @@ local function CreatePopout()
 		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 		row:SetScript("OnEnter", function(btn)
 			local data = btn.data
+			if data and data.spareRow then
+				GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(data.complete and "Build complete" or "Points beyond this build", 0.37, 0.72, 0.37)
+				if data.complete then GameTooltip:AddLine("Every pick in this build is learned.", 1, 1, 1, true) end
+				if data.spare then
+					GameTooltip:AddLine(data.spare .. " left that the build doesn't use: spend them on any talent you like.", 1, 1, 1, true)
+					GameTooltip:AddLine("Some builds plan fewer points than level 60 gives, where a talent they used is no longer in the game.", 0.5, 0.75, 1, true)
+				end
+				GameTooltip:Show()
+				return
+			end
 			if not data or not data.pick then return end
 			local pick = data.pick
 			GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
@@ -247,6 +258,20 @@ local function CreatePopout()
 				if data.status == "next" and not scrollTo then scrollTo = y end
 				y = y + ROW_HEIGHT
 			end
+		end
+		-- Top row once the build is learned, or when there are points it doesn't use.
+		local spare = ZTAC:SpareText(state.spare)
+		if state.complete or spare then
+			i = i + 1
+			local row = self:GetRow(i)
+			row.data, row.sectionKey = { spareRow = true, complete = state.complete, spare = spare }, nil
+			row.icon:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+			row.icon:SetDesaturated(false)
+			row.text:SetText(state.complete and ("|cff5fb85fBuild complete|r" .. (spare and (" - " .. spare .. " free") or ""))
+				or ("|cff5fb85f" .. spare .. " free|r - beyond this build"))
+			row:SetPoint("TOPLEFT", 0, -y)
+			row:Show()
+			y = y + ROW_HEIGHT + 4
 		end
 		Header("class", "Class tree", state.class)
 		Rows("class", state.class)

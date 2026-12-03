@@ -7,6 +7,7 @@ set "ADDON=D:\COA Client\Interface\AddOns\ZygorGuidesViewerRM"
 cd /d "%~dp0talentdata" || exit /b 1
 curl -sSL -o data.js.new https://ascensionsidekick.com/data.js || (echo Download failed - nothing changed. & goto :end)
 move /y data.js.new data.js >nul
+python dump_nodes_dbc.py "D:\COA Client\Data" nodes.tsv nodes-20261001.tsv || (echo Node dump failed. & goto :end)
 python build_ztacoa_data.py "%ADDON%\ZygorTalentAdvisorCOA\Data.lua" || (echo Data generation failed. & goto :end)
 copy /y "%ADDON%\ZygorTalentAdvisorCOA\Data.lua" "%~dp0kit\files\zygor\ZygorTalentAdvisorCOA\Data.lua" >nul
 cd /d "%~dp0"

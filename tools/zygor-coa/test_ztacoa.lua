@@ -402,7 +402,9 @@ do
 		{ ID = 102, Spec = "Duality", Name = "Infinite" },
 		{ ID = 103, Spec = "Displacement", Name = "Time" },
 	}
-	-- Chronomancer Time as Ascension Sidekick's site gives it (confirmed to import in game).
+	-- Chronomancer Time as Ascension Sidekick's site gives it (confirmed to import in game in October).
+	-- Through The Aeons moved to node 30905, but that hangs from Time Skip, which the build doesn't
+	-- take, so the build keeps Sidekick's node 6652 (Chronicler now).
 	local WEBSITE = ":6162t2:6183t2:6187t2:6190t1:6192t1:6196t1:6213t1:6214t1:6215t1:6226t1:6228t1:6652t1:6696t1:6697t1:6698t1:6699t1:6700t1:6702t1:7198t1:7226t1:7911t2:7912t1:7915t1:7916t1:7917t1:9198t1:11122t1:19978t1:19979t2:19980t1:29670t1:29681t1:30249t1:30260t1:30261t1:30267t1:30269t1:30276t1:30277t1:30280t1:30780t1:30901t1:30902t1:30903t1:30922t1:31182t1:"
 	local _, DATA = Load("CHRONOMANCER")
 	local TIME = DATA.classes.CHRONOMANCER.specs.Time
@@ -433,7 +435,9 @@ do
 	}
 
 	-- opts: active (spec ID), level, classBudget/specBudget (points per tree), needAuto (after a
-	-- switch the automatic talents must be in the link), refuse (refuse everything), pending, shown
+	-- switch the automatic talents must be in the link), refuse (refuse everything), refuseNode (refuse
+	-- any link with that node, as if it hung from a talent the build lacks), lateNode = { node, after }
+	-- (refuse node until the link also has `after`, like a row that opens with later points), pending, shown
 	local function Setup(opts)
 		local game = { active = opts.active, imports = {}, accepted = nil, applied = false, cancelled = false, switches = {} }
 		local api = {
@@ -446,6 +450,12 @@ do
 			ImportPendingBuild = function(link)
 				game.imports[#game.imports + 1] = link
 				if opts.refuse then return false, "CA_LEARN_NOT_IN_COMBAT", 6162, 1 end
+				if opts.refuseNode and Tokens(link)[opts.refuseNode] then
+					return false, "CA_LEARN_MISSING_CONNECTED_ENTRIES", opts.refuseNode, 1
+				end
+				if opts.lateNode and Tokens(link)[opts.lateNode[1]] and not Tokens(link)[opts.lateNode[2]] then
+					return false, "CA_LEARN_NOT_ENOUGH_POINTS_IN_TAB", opts.lateNode[1], 1
+				end
 				local class, spec, hasAuto = 0, 0, false
 				for node, rank in pairs(Tokens(link)) do
 					if autoNode[node] then hasAuto = true
@@ -534,6 +544,38 @@ do
 	assert(ok and count == 14, "level 20 loads 8 class + 6 spec picks, got " .. tostring(count))
 	t = Tokens(game.accepted)
 	assert(t[31182] and t[30277], "the tree roots Ripple and Accelerated Recovery are loaded")
+	assert(not game.applied, "never saves")
+
+	-- A talent the game refuses mid-build (Sun Cleric Blessings at 60 in game stopped at Blessing of
+	-- Purity with 13 points left): it's skipped, with what hangs only from it, and the rest still load.
+	Z, game = Setup({ active = 103, refuseNode = 30903, connected = true })
+	local full = 0
+	for _, path in ipairs({ TIME.classPath, TIME.specPath }) do
+		for _, p in ipairs(path) do if not p.auto then full = full + 1 end end
+	end
+	ok, count = Z:LoadBuild()
+	t = Tokens(game.accepted)
+	assert(ok and not t[30903] and not t[30922], "the refused talent and what hangs only from it are left out")
+	assert(t[30902] and t[30261], "talents after it still load (30902 also hangs from 30901)")
+	assert(count < full and count >= full - 4, ("loaded %d of %d picks"):format(count, full))
+	local said = game.messages[#game.messages]
+	assert(said:find("Skipped") and said:find("Node30903") and not said:find("need more talent points"),
+		"names the skipped talents and the game's reason: " .. said)
+	lines = Z:DescribeLastLoad()
+	assert(lines[#lines]:find("^skipped: "), "debug lists the skipped picks")
+	assert(not game.applied, "never saves")
+
+	-- A talent whose row only opens with points placed after it (row gates: 0, 8 or 23 points in the tree):
+	-- skipped while topping up, then taken on the retry, with what hangs from it. Here Ideal Time (30903) only
+	-- fits once Buy Time (30261, the last spec pick) is in, and Wonders of Time (29670, nothing hangs from it)
+	-- is refused for good, so the full link fails and the load has to top up pick by pick.
+	Z, game = Setup({ active = 103, lateNode = { 30903, 30261 }, refuseNode = 29670, connected = true })
+	ok, count = Z:LoadBuild()
+	t = Tokens(game.accepted)
+	assert(ok and t[30903] and t[30922] and t[30261], "the late talent and what hangs from it are in after the retry")
+	assert(not t[29670] and count == full - 1, ("only Wonders of Time left out, loaded %d of %d picks"):format(count, full))
+	said = game.messages[#game.messages]
+	assert(said:find("Skipped") and said:find("Node29670") and not said:find("Ideal Time"), "names only what's still out: " .. said)
 	assert(not game.applied, "never saves")
 
 	-- Automatic talents only up to their grant level: at 20, Aeon of Resilience (1) and Protection
@@ -657,6 +699,30 @@ do
 	-- Without point counts from the client nothing is locked by points.
 	Z, state = Run({ level = 20 })
 	for _, row in ipairs(state.class.rows) do assert(row.reason ~= "points", "no budget, no point locks") end
+	assert(state.spare == nil and not state.complete, "no budget, nothing spare")
+
+	-- Points beyond the build: what the remaining picks don't need is free to spend.
+	local all, planned = {}, { ae = 0, te = 0 }
+	for _, path in ipairs({ TIME.classPath, TIME.specPath }) do
+		for _, p in ipairs(path) do
+			for _, s in ipairs(p.spells) do all[s] = true end
+			if not p.auto then planned.ae = planned.ae + (p.ae or 0) planned.te = planned.te + (p.te or 0) end
+		end
+	end
+	Z, state = Run({ level = 60, ae = 0, te = 1, known = all })
+	assert(state.complete and state.spare and state.spare.ae == 0 and state.spare.te == 1, "complete, one talent point spare")
+	assert(Z:SpareText(state.spare) == "1 talent point", "spare text: " .. tostring(Z:SpareText(state.spare)))
+	Z:GetPopout():Show() -- draws the top row
+	Z, state = Run({ level = 60, ae = 0, te = 0, known = all })
+	assert(state.complete and state.spare == nil and Z:SpareText(state.spare) == nil, "complete, nothing spare")
+	Z:GetPopout():Show()
+	-- Nothing learned yet, more points than the build plans: the extra is spare before the build is done.
+	Z, state = Run({ level = 60, ae = planned.ae + 2, te = planned.te + 1 })
+	assert(not state.complete and state.spare.ae == 2 and state.spare.te == 1, "points beyond the build")
+	assert(Z:SpareText(state.spare) == "2 ability + 1 talent points", "two-pool spare text")
+	Z:GetPopout():Show()
+	Z, state = Run({ level = 60, ae = planned.ae, te = planned.te })
+	assert(state.spare == nil, "exactly the build's points: nothing spare")
 end
 
 -- 13. The "CoA Talent Advisor" tab in Zygor's options: background opacity, opening with the
@@ -703,6 +769,134 @@ do
 	assert(a.preview.get() == true, "preview on by default")
 	a.preview.set(nil, false)
 	assert(not Z:IsPreviewEnabled() and a.preview.get() == false, "preview off")
+end
+
+-- 14. The build data follows the live tree (the client's CharacterAdvancement.dbc, 12/03): Sidekick's July
+--     picks moved to where their talents are now, gone talents kept on their node under the name the game
+--     shows, and no build asks for a node twice or for more ranks or points than the game allows.
+do
+	local _, DATA = Load("SUNCLERIC")
+	for token, class in pairs(DATA.classes) do
+		for spec, b in pairs(class.specs) do
+			local seen, ae, te = {}, 0, 0
+			for _, path in ipairs({ b.classPath, b.specPath }) do
+				for _, p in ipairs(path) do
+					local key = p.node .. "t" .. (p.rank or 1)
+					assert(not seen[key], ("%s %s asks for %s twice"):format(token, spec, key))
+					seen[key] = true
+					assert((p.rank or 1) <= #p.spells, ("%s %s: %s rank %d, the talent has %d"):format(token, spec, p.n, p.rank or 1, #p.spells))
+					if not p.auto then ae = ae + (p.ae or 0) te = te + (p.te or 0) end
+				end
+			end
+			assert(ae <= 26 and te <= 25, ("%s %s spends %d AE / %d TE, more than level 60 has"):format(token, spec, ae, te))
+		end
+	end
+	local function Find(build, name)
+		for _, path in ipairs({ build.classPath, build.specPath }) do
+			for _, p in ipairs(path) do if p.n == name then return p end end
+		end
+	end
+	-- Sun Cleric Blessings (candy88aa's report): talents follow their names; Blazing Chariot is gone (1 TE spare);
+	-- Solar Priest's effect is gone, so its point stays on its node, which is Empowered Holy Form now.
+	local bless = DATA.classes.SUNCLERIC.specs.Blessings
+	assert(Find(bless, "An'she's Guidance").node == 29506 and Find(bless, "Angelic").node == 30210, "swapped pair not followed")
+	assert(Find(bless, "Blessing of Purity").node == 12832, "moved talent not followed")
+	assert(not Find(bless, "Blazing Chariot") and not Find(bless, "Solar Priest"), "talents no longer in the game")
+	local replaced = Find(bless, "Empowered Holy Form")
+	assert(replaced and replaced.node == 34035 and replaced.why:find("Solar Priest", 1, true), "replaced talent not kept on its node with a note")
+	-- The text decides over the label: Knight of Xoroth War has two Sidekick picks called Burning Blade; the one on
+	-- node 30463 describes Legion Strength, so it stays there under that name, and the real one stays on 7889.
+	local war = DATA.classes.FLESHWARDEN.specs.War
+	assert(Find(war, "Legion Strength").node == 30463 and Find(war, "Burning Blade").node == 7889, "label taken over the text")
+	-- An unchanged talent keeps its node even when another pick's text fits it (Skirmisher took in Corrosive Poison).
+	local archery = DATA.classes.RANGER.specs.Archery
+	assert(Find(archery, "Skirmisher").node == 4028 and Find(archery, "Corrosive Shot").node == 30046, "merged talent took an unchanged pick's node")
+end
+
+-- 15. Every build can be loaded in its order: the game only takes a talent that hangs from one already
+--     taken (the tree's connections, CharacterAdvancement.dbc byte 415+). build_ztacoa_data.py refuses to
+--     write Data.lua otherwise; these are the builds it had to fix on 12/03.
+do
+	local _, DATA = Load("SUNCLERIC")
+	local function Pos(build, name)  -- tree (1 class, 2 spec) * 1000 + place in its order
+		for t, path in ipairs({ build.classPath, build.specPath }) do
+			for i, p in ipairs(path) do if p.n == name then return t * 1000 + i, p end end
+		end
+	end
+	local function Before(build, a, b, what)
+		local pa, pb = Pos(build, a), Pos(build, b)
+		assert(pa and pb and pa < pb, ("%s: %s must come before %s (%s)"):format(what, a, b, tostring(pa) .. "/" .. tostring(pb)))
+	end
+	local function TE(build)
+		local n = 0
+		for _, path in ipairs({ build.classPath, build.specPath }) do
+			for _, p in ipairs(path) do if not p.auto then n = n + (p.te or 0) end end
+		end
+		return n
+	end
+	local C = DATA.classes
+	-- Sun Cleric Blessings: Purity's new spot hangs from Blessing of Retribution, so the moved picks went back
+	-- to Sidekick's nodes: Retribution, then Purity; Pure Heart is out; Cultivate Divinity opens Empowered Holy Form.
+	local bless = C.SUNCLERIC.specs.Blessings
+	Before(bless, "Blessing of Retribution", "Blessing of Purity", "Blessings")
+	Before(bless, "Cultivate Divinity", "Empowered Holy Form", "Blessings")
+	assert(not Pos(bless, "Pure Heart"), "Blessings: Pure Heart can't be reached")
+	-- The last row needs 23 points in the tree (row gate, DBC offset 156); with Blazing Chariot and Pure Heart
+	-- gone the build had 22 above it (seen in game 12/03), so its spare point goes to Everglow first.
+	Before(bless, "Everglow", "Cultivate Divinity", "Blessings")
+	assert(TE(bless) == 25, "Blessings: finished at 25 TE")
+	-- Ranger Archery (hand fix): Opportunist added before Deadshot and Neurotoxin Arrow, Hunting with Precision out.
+	local archery = C.RANGER.specs.Archery
+	Before(archery, "Opportunist", "Deadshot", "Archery")
+	Before(archery, "Opportunist", "Neurotoxin Arrow", "Archery")
+	Before(archery, "Neurotoxin Arrow", "Superb Shot", "Archery")
+	Before(archery, "Skirmish", "Deadeye", "Archery")
+	assert(not Pos(archery, "Hunting with Precision") and TE(archery) == 25, "Archery: finished at 25 TE")
+	-- Templar Crusader (hand fix): Templar's Might in Holy Tempest's place opens Focused.
+	local crusader = C.MONK.specs.Crusader
+	Before(crusader, "Templar's Might", "Focused", "Crusader")
+	assert(not Pos(crusader, "Holy Tempest") and TE(crusader) == 25, "Crusader: finished at 25 TE")
+	-- Sun Cleric Valkyrie (hand fix): Solar Empowerment on the spare point opens Knight of Dawn.
+	local valkyrie = C.SUNCLERIC.specs.Valkyrie
+	Before(valkyrie, "Solar Empowerment", "Knight of Dawn", "Valkyrie")
+	assert(TE(valkyrie) == 25, "Valkyrie: finished at 25 TE")
+	-- Cultist Dreadnought (hand fix): Entropic Retaliation in Malignant Armor's place. Deep Secrets and Inner
+	-- Darkness swapped nodes, and cost/automatic follow the node: Deep Secrets costs 1, Inner Darkness comes at 30.
+	local dread = C.CULTIST.specs.Dreadnought
+	assert(Pos(dread, "Entropic Retaliation") and not Pos(dread, "Malignant Armor"), "Dreadnought: Malignant Armor swapped")
+	local _, deep = Pos(dread, "Deep Secrets")
+	local _, inner = Pos(dread, "Inner Darkness")
+	assert(deep.node == 6275 and deep.te == 1 and not deep.auto, "Deep Secrets is a paid talent on 6275")
+	assert(inner.node == 9301 and inner.auto and inner.rl == 30, "Inner Darkness is granted at 30 on 9301")
+	-- Witch Hunter Houndmaster: Unleash the Hounds hangs from the free Houndmaster's Whistle, added before it.
+	Before(C.WITCHHUNTER.specs.Houndmaster, "Houndmaster's Whistle", "Unleash the Hounds", "Houndmaster")
+	-- Pyromancer Draconic: order only, Agonizing Burns waits for Lifebringer's Blessing.
+	Before(C.PYROMANCER.specs.Draconic, "Lifebringer's Blessing", "Agonizing Burns", "Draconic")
+
+	-- Row gates (DBC offset 156): a row opens at 0, 8 or 23 points spent in its tree. Spec points before a pick:
+	local function SpentBefore(build, name)
+		local n = 0
+		for _, p in ipairs(build.specPath) do
+			if p.n == name then return n end
+			if not p.auto then n = n + (p.te or 0) end
+		end
+	end
+	-- Talents Sidekick takes before their row opens now wait for it (order only, the points come later).
+	assert(SpentBefore(C.PYROMANCER.specs.Draconic, "Agonizing Burns") >= 8, "Draconic: Agonizing Burns before its row opens")
+	assert(SpentBefore(archery, "Hunting Shot") >= 8 and SpentBefore(archery, "A Quick Demise") >= 8, "Archery: row 2 before 8 points")
+	assert(SpentBefore(dread, "Deep Secrets") >= 8, "Dreadnought: Deep Secrets before its row opens")
+	-- Builds that lost points above the last row get their spare points there (hand fixes), so the last row opens.
+	local rime, vizier, ancestry = C.NECROMANCER.specs.Rime, C.PROPHET.specs.Vizier, C.BARBARIAN.specs.Ancestry
+	Before(rime, "Blood and Ice", "Soulfreeze", "Rime")
+	Before(vizier, "Lifemender", "Shadra's Aid", "Vizier")
+	Before(ancestry, "Ancestral Spirit", "The Spins", "Ancestry")
+	local spirit2
+	for _, p in ipairs(ancestry.specPath) do if p.n == "Ancestral Spirit" and p.rank == 2 then spirit2 = true end end
+	assert(spirit2, "Ancestry: both ranks of Ancestral Spirit")
+	for _, last in ipairs({ { bless, "Cultivate Divinity" }, { rime, "Soulfreeze" }, { vizier, "Shadra's Aid" }, { ancestry, "The Spins" } }) do
+		assert(SpentBefore(last[1], last[2]) >= 23, last[2] .. ": the last row needs 23 points first")
+		assert(TE(last[1]) == 25, last[2] .. "'s build: finished at 25 TE")
+	end
 end
 
 realPrint("ZygorTalentAdvisorCOA regression passed")
