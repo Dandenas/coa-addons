@@ -1227,7 +1227,8 @@ function ItemScore:NotifyCustomWeightFallback(originalClass, originalBuild, reas
 	local message = ("Gear Advisor: Unknown class/spec detected (%s %s). Gear scoring has been set to Custom weights. You can adjust Custom weights in Gear Advisor > Stat Weights."):format(tostring(originalClass or "unknown"), tostring(originalBuild or "?"))
 	if reason == "coa_class" and self.CoAClass then
 		local specName = self.CoAClass.specs[tonumber(originalBuild) or 1]
-		message = ("Gear Advisor: scoring gear with Conquest of Azeroth %s weights (%s spec). Change spec in Gear Advisor > Stat Weights, or with /zdps, /ztank or /zheal."):format(self.CoAClass.name, specName and specName.name or "?")
+		local source = self.CoASpecSource and (" - from your " .. self.CoASpecSource) or " - spec not detected yet"
+		message = ("Gear Advisor: scoring gear with Conquest of Azeroth %s weights (%s spec%s). /zcoaspec shows the detection; /zdps, /ztank or /zheal override it until your spec changes."):format(self.CoAClass.name, specName and specName.name or "?", source)
 	end
 	if ZGV and ZGV.Print then
 		ZGV:Print(message)
@@ -1285,6 +1286,11 @@ function ItemScore:Initialise()
 	-- Some 3.3.5a cores update the talent window without firing CHARACTER_POINTS_CHANGED.
 	-- Register this defensively because unsupported custom-core events can raise an error.
 	pcall(self.eventFrame.RegisterEvent, self.eventFrame, "PLAYER_TALENT_UPDATE")
+	-- Conquest of Azeroth: spec switches and learned/unlearned talents (client-specific events).
+	for _, coaEvent in ipairs({ "ASCENSION_CA_SPECIALIZATION_ACTIVE_ID_CHANGED", "ASCENSION_KNOWN_ENTRY_UPDATED",
+		"ASCENSION_KNOWN_ENTRY_REMOVED", "PRIMARY_STAT_UPDATED", "ACTIVE_PRIMARY_STAT_CHANGED" }) do
+		pcall(self.eventFrame.RegisterEvent, self.eventFrame, coaEvent)
+	end
 	self.eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
 
 
@@ -1500,10 +1506,14 @@ function ItemScore:GetResolvedBuild(classToken, level, buildNum)
 end
 
 function ItemScore:DetectActiveBuild(classToken, level)
-	-- CoA specs are not WotLK talent trees, so tree points say nothing about them;
-	-- start from the primary-stat spec and let the user's choice override it.
+	-- CoA specs are not WotLK talent trees, so tree points say nothing about them.
+	-- Read the active CoA spec from Character Advancement (see CoA-ClassSpecs.lua); only
+	-- when none can be found yet, start from the primary-stat spec.
 	if classToken == "CUSTOM" and self.CoAClass then
-		return self:GetCoADefaultBuild(), false
+		if self.RefreshCoAPrimaryWeights then self:RefreshCoAPrimaryWeights() end
+		local detected = self:DetectCoASpecBuild()
+		if detected then return detected, false end
+		return self:GetCoADefaultBuild(), true
 	end
 	local fallbackBuild = self:GetFallbackBuildForClass(classToken)
 	local classRules = classToken and self.rules and self.rules[classToken]
@@ -2331,6 +2341,12 @@ function ItemScore:OnEvent(event,arg1,arg2,...)
 		if event == "ACTIVE_TALENT_GROUP_CHANGED" then
 			ItemScore:NotifyStatWeightsOptionsChanged()
 		end
+	elseif event == "ASCENSION_CA_SPECIALIZATION_ACTIVE_ID_CHANGED" or event == "ASCENSION_KNOWN_ENTRY_UPDATED"
+		or event == "ASCENSION_KNOWN_ENTRY_REMOVED" or event == "PRIMARY_STAT_UPDATED" or event == "ACTIVE_PRIMARY_STAT_CHANGED" then
+		-- CoA spec or talents changed; the server may still be applying it, so look again shortly after too
+		ItemScore:DelayedRefreshUserData()
+		ItemScore:QueueActiveBuildRetry()
+		ItemScore:NotifyStatWeightsOptionsChanged()
 	elseif event == "SKILL_LINES_CHANGED" then -- on classic, skills changed, so user may have learned new weapon skill
 		ItemScore:GetEquipmentSkills()
 	elseif event == "LOADING_SCREEN_DISABLED" then -- user logged in, see what upgrades we have

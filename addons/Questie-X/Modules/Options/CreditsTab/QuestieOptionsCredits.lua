@@ -8,6 +8,8 @@ local l10n = QuestieLoader:ImportModule("l10n")
 
 QuestieOptions.tabs.credits = {}
 
+local COA_VERSION = "1.5.2" -- coa-questie release: change this with every release
+
 function QuestieOptions.tabs.credits:Initialize()
     return {
         name = function() return l10n('Credits'); end,
@@ -29,6 +31,12 @@ function QuestieOptions.tabs.credits:Initialize()
                 type = "header",
                 order = 1,
                 name = function() return l10n('Questie-X Credits'); end,
+            },
+            coa_version = {
+                type = "description",
+                order = 1.5,
+                name = function() return Questie:Colorize("CoA Version: " .. COA_VERSION, '87CEEB'); end,
+                fontSize = "medium",
             },
             maintainer_group = {
                 type = "group",

@@ -1,6 +1,6 @@
 # Session notes: CoA client and addon work
 
-Resume notes for Claude sessions. Last updated **2026-10-26**: Questie-X tracker crash fixed for v1.4 (installed and tested offline; in-game test, sync and release pending). Two server builds are waiting to be applied, and one needs a client Lua decision. See "Waiting on the user", item 0.
+Resume notes for Claude sessions. Last updated **2026-11-06**, see "Waiting on the user", item 00. Items dated before that are history unless they say otherwise; the fuller current state is in the memory file `coa-session-handoff.md`.
 
 **To resume in a new session:**
 > Read `C:\Users\dotyt\Documents\GitHub\coa-addons\docs\SESSION-NOTES.md` and the memory index.
@@ -70,7 +70,14 @@ The memory folder (`C:\Users\dotyt\.claude\projects\C--Users-dotyt-Desktop-Strea
 
 ## Waiting on the user
 
-0. **Current (10/26):** the user is starting the CoA server in the morning to test.
+000. **Next up (user's priority, 11/08): Zygor.** First a "CoA Version" line in Zygor's About options, like Questie's; then finishing Zygor's gold / auction house tools. Plan first, wait for the go. Details: memory `coa-ideas-backlog.md`, items 10 and 9.
+
+00. **Current (11/06):** server up on core 5b3be70d + bots c26daa7a; client DLL 7f7505e2.
+   - **Checked without running the game:** the DLL has the checkpoint, D.R.I.V.E Kart and Call Board opcodes. Maps 645, 936 and 937 have rows in patch-M's Map.dbc and complete terrain.
+   - **In-game tests:** first entry into one of those maps on a throwaway character; kart backseat bank and vendor; "Last Checkpoint" in Setis's map; Temporal Contracts.
+   - **Waiting on the user's go:** ActionBarSaver guarded auto-save (memory `abs-safe-autosave-plan.md`), Progression V3 on Nozdormu (due 11/05), packaging the 5 FrameXML overlays, the HealBot job.
+
+0. **Earlier (10/26):** the user is starting the CoA server in the morning to test.
    - **Questie v1.4, tracker fix in-game test** (fresh game start, not `/reload`):
      1. On a character with few tracked quests, run `.quest add 5321` (*The Sleeper Has Awakened*, Darkshore) and `.additem 13536` (Horn of Awakening). The objective shows 1/1, but the quest stays incomplete until the escort.
      2. Turn on Questie → Tracker → **Hide Blizzard Completion Text**, then `/reload`. Expected: "Horn of Awakening: 1/1" and no error. On the original this was the 2168 crash.
@@ -126,7 +133,7 @@ Details: memories `coa-client-patch-compare.md` and `coa-launcher.md`.
 
 ## Backlog (parked)
 
-Retail-style character select (outline only), HealBot CoA spell gaps, the realm-card "WotLK" notice, the VanillaGuide error on new characters, TSM on Felstorm (C_Hook overflow, disabled), High Elf race (server says it doesn't fit as-is). Details: memory `coa-ideas-backlog.md`.
+Retail-style character select (outline only), HealBot CoA spell gaps, the realm-card "WotLK" notice, the VanillaGuide error on new characters, TSM on Felstorm (C_Hook overflow, disabled), High Elf race (server says it doesn't fit as-is), finishing Zygor's gold / auction house tools and a "CoA Version" line in Zygor's options like Questie's (both added 11/08). Details: memory `coa-ideas-backlog.md`.
 
 ## Key paths
 

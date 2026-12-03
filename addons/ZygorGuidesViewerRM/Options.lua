@@ -9,6 +9,9 @@ local LQ = me.LQ
 local LS = me.LS
 local DL = me.DL
 
+local COA_VERSION = "1.3.0" -- coa-zygor release: change this with every release
+me.coaVersion = COA_VERSION
+
 local function GetClassTagFromID(classID)
 	if not classID then return nil end
 	if me.NumberToClass and me.NumberToClass[classID] then
@@ -1376,6 +1379,14 @@ function me:Options_DefineOptions()
 				type = "description",
 				name = function()
 					return ("Revision: %s"):format(tostring(self.revision or "unknown"))
+				end,
+				width = "full",
+			},
+			coa_version = {
+				order = 1.3,
+				type = "description",
+				name = function()
+					return ("|cff87ceebCoA Version: %s|r"):format(COA_VERSION)
 				end,
 				width = "full",
 			},

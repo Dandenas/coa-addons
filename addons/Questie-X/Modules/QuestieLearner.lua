@@ -468,21 +468,29 @@ local function SpawnsToAdd(record, learnedSpawns, spawnList)
     return learnedSpawns
 end
 
--- CoA fix: this client doesn't say what a loot window belongs to, so drops are credited to the current target, often the
--- next mob by then. Those lists replaced the database's (the DB handle hands out an override's field as it is), so an
--- item's pins moved to whatever was targeted. Learned drops are still recorded, but only used for items the database
--- has no drops for. Learner Only keeps using them.
+-- CoA fix: this client doesn't say what a loot window belongs to, so drops are credited to the current target: often the
+-- next mob by then, or a corpse beside the crate being opened. An item the database has a source for needs no such guess.
+-- Until the database plugins' data is in, stock items look unknown, so this says no.
+local ITEM_SOURCE_FIELDS = { npcDrops = 2, objectDrops = 3, itemDrops = 4, vendors = 14 }
+local function ItemHasKnownSource(itemId)
+    if GetDataSourceMode() == "learner" then return false end
+    if type(QuestieDB.QueryItemSingle) ~= "function" then return false end
+    local record = Questie.dbLearner.global.items[itemId]
+    for key, field in pairs(ITEM_SOURCE_FIELDS) do
+        local source = QuestieDB.QueryItemSingle(itemId, key)
+        -- the learner's own list, handed back through the override, isn't a source
+        if type(source) == "table" and next(source) and not (record and source == record[field]) then return true end
+    end
+    return false
+end
+
+-- CoA fix: guessed drops went into an item's override (the DB handle hands out an override's field as it is), so its pins
+-- moved to whatever was targeted. Learned drops are now only used for items with no known source, and not before the
+-- plugins load: a plugin only writes the fields it has, so a list added earlier stayed on any item with a blank NPC-drop
+-- field, next to its real source. Learner Only keeps using them.
 local function UsesLearnedDrops(itemId)
     if GetDataSourceMode() == "learner" then return true end
-    local ovr = QuestieDB.itemDataOverrides and QuestieDB.itemDataOverrides[itemId]
-    local record = Questie.dbLearner.global.items[itemId]
-    if ovr and record and ovr[2] and ovr[2] == record[2] then return true end -- already the learner's own list
-    if type(QuestieDB.QueryItemSingle) ~= "function" then return false end
-    for _, key in ipairs({ "npcDrops", "objectDrops" }) do
-        local drops = QuestieDB.QueryItemSingle(itemId, key)
-        if type(drops) == "table" and next(drops) then return false end
-    end
-    return true
+    return _Learner.pluginDataLoaded == true and not ItemHasKnownSource(itemId)
 end
 
 -- An item override made from a learned record: a copy, because plugins write into overrides.
@@ -2671,6 +2679,7 @@ function QuestieLearner:LearnItemDrop(itemId, npcId)
     if not Questie.dbLearner.global.settings.learnItems then return end
     itemId, npcId = tonumber(itemId), tonumber(npcId)
     if not itemId or itemId <= 0 or not npcId or npcId <= 0 then return end
+    if ItemHasKnownSource(itemId) then return end -- CoA fix: the credit is only a guess
 
     local existing = Questie.dbLearner.global.items[itemId]
     if not existing then
@@ -2846,6 +2855,35 @@ end
 function QuestieLearner:OnPluginDataLoaded()
     _Learner.pluginDataLoaded = true
     self:ForgetLearnedItemObjectiveMobs()
+    self:SettleLearnedItemDrops()
+end
+
+-- CoA fix: the plugins' data is in, so it's finally clear which items have a source. Those lose their saved guesses, which
+-- would otherwise keep being sent to other players (reinforcement re-sends saved records). The rest get their learned
+-- drops now. Runs after the cleanup above, which needs the guesses to spot old drop links.
+function QuestieLearner:SettleLearnedItemDrops()
+    if not EnsureLearnedData() or GetDataSourceMode() ~= "auto" or not self:IsEnabled() then return end
+    local overrides = QuestieDB.itemDataOverrides
+    for itemId, record in pairs(Questie.dbLearner.global.items) do
+        local id = tonumber(itemId) or itemId
+        if type(record) == "table" and (record[2] or record[3]) then
+            if ItemHasKnownSource(id) then
+                record[2], record[3] = nil, nil
+            elseif overrides and HasQuestReferences(id) then
+                local ovr = overrides[id]
+                if ovr then
+                    for field = 2, 3 do
+                        if ovr[field] == nil and not IsAscensionProtected("ITEM", id, field) then ovr[field] = record[field] end
+                    end
+                else
+                    overrides[id] = ItemOverrideFrom(record, id)
+                end
+            end
+            if QuestieDB.private and QuestieDB.private.itemCache then
+                QuestieDB.private.itemCache[id] = nil
+            end
+        end
+    end
 end
 
 function QuestieLearner:ForgetLearnedItemObjectiveMobs()
@@ -5628,6 +5666,11 @@ function QuestieLearner:_ApplyIncomingNetworkMerge(typ, id, d, op)
     if not _ValidateLearnedSpawnData(d) then
         Questie:Debug(Questie.DEBUG_INFO, "[QuestieLearner] Rejected malformed network data", typ, id)
         return false
+    end
+
+    -- CoA fix: players on older versions still send drop guesses for items that have a source
+    if typ == "ITEM" and ItemHasKnownSource(id) then
+        d[2], d[3] = nil, nil
     end
 
     local existing = store[id]

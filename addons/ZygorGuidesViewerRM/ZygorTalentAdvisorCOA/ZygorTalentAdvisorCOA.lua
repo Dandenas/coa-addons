@@ -225,7 +225,10 @@ for _, ev in ipairs({ "PLAYER_LOGIN", "PLAYER_LEVEL_UP", "ADDON_LOADED",
 end
 events:SetScript("OnEvent", function(_, event, arg1)
 	if event == "ADDON_LOADED" then
-		if arg1 == "Ascension_CoATalents" and ZTAC.HookTalentFrame then ZTAC:HookTalentFrame() end
+		-- The client renamed its Ascension_* addons to Descension_*; ADDON_LOADED reports the new name.
+		if (arg1 == "Descension_CoATalents" or arg1 == "Ascension_CoATalents") and ZTAC.HookTalentFrame then
+			ZTAC:HookTalentFrame()
+		end
 		return
 	end
 	if event == "PLAYER_LOGIN" then

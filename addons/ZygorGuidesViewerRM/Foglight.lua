@@ -1066,8 +1066,9 @@ local foglightOverlayCountTime = 0
 function GetNumMapOverlays()
 	if not ZGV.db.profile.foglight then return PreZygor_GetNumMapOverlays() end
 	local mapfile = GetMapInfo()
-	if not mapfile then return 0 end
-	if not ZGV.Foglight.data[mapfile] then return 0 end
+	-- Maps Foglight has no overlay data for (custom server zones such as Pale Reach) keep the
+	-- client's own overlays; returning 0 here stripped every explored area from those maps.
+	if not mapfile or not ZGV.Foglight.data[mapfile] then return PreZygor_GetNumMapOverlays() end
 	local now = GetTime()
 	if foglightOverlayCountMap == mapfile and (now - foglightOverlayCountTime) < 0.5 then
 		return foglightOverlayCountCache[mapfile] or 0
@@ -1150,8 +1151,7 @@ function GetMapOverlayInfo(i)
 	--]]
 
 	local mapfile = GetMapInfo()
-	if not mapfile then return nil,0,0,0,0,0,0 end
-	if not ZGV.Foglight.data[mapfile] then return nil,0,0,0,0,0,0 end
+	if not mapfile or not ZGV.Foglight.data[mapfile] then return PreZygor_GetMapOverlayInfo(i) end
 	for tname,data in pairs(ZGV.Foglight.data[mapfile]) do
 		i=i-1
 		if i==0 then return "Interface\\WorldMap\\"..mapfile.."\\"..tname,data[1],data[2],data[3],data[4],0,0,"zygfog" end

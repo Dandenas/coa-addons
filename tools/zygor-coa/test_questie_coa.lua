@@ -580,13 +580,15 @@ do
 	assert(ok, "QuestieLearner.lua loads: " .. tostring(err))
 	local QL = modules.QuestieLearner
 	local function Drops(id) return QDB.QueryItemSingle(id, "npcDrops") end
-	local function Reload() for id in pairs(itemOverrides) do itemOverrides[id] = nil end; for id in pairs(questOverrides) do questOverrides[id] = nil end; QL:InjectLearnedData() end
+	-- what a /reload does: learned data first, then the plugins' data (compiledItems stands in for it), then Stage 3
+	local function Reload() for id in pairs(itemOverrides) do itemOverrides[id] = nil end; for id in pairs(questOverrides) do questOverrides[id] = nil end; QL.private.pluginDataLoaded = false; QL:InjectLearnedData(); QL:OnPluginDataLoaded() end
+	QL:OnPluginDataLoaded() -- the live cases below run with the plugins' data in
 
 	-- a wrong credit: condor meat looted with a whelp targeted
 	QL:LearnItem(1080, "Tough Condor Meat", 1, 1, 12)
 	QL:LearnItemDrop(1080, 441)
 	assert(#Drops(1080) == 1 and Drops(1080)[1] == 428, "the database's drops stay when a learned one comes in (got " .. tostring(Drops(1080)[1]) .. ")")
-	assert(saved.items[1080][2][1] == 441, "the learned drop is still recorded")
+	assert(saved.items[1080][2] == nil, "the guess isn't saved either, so it can't be shared")
 	Reload()
 	assert(#Drops(1080) == 1 and Drops(1080)[1] == 428, "and after a /reload")
 	assert(itemOverrides[1080] ~= saved.items[1080], "an override is a copy of the learned record (plugins write into overrides)")
@@ -651,6 +653,7 @@ do
 	saved.quests[93] = { [10] = { [1] = { { 441, "" }, { 999, "Real Mob slain" } }, [3] = { { 1080 } } },
 	                     objIndex = { [2] = { type = "monster", id = 999, text = "Real Mob slain" } } }
 	saved.quests[94] = { [10] = { [1] = { { 441, "" } }, [3] = { { 1080 } } } }
+	saved.items[1080][2] = { 441 } -- as older versions saved it
 	Reload()
 	local q = saved.quests[103]
 	assert(q.objIndex == nil and #q[10][1] == 1 and q[10][1][1][1] == 6, "the item objective's saved mob is cleared, a real kill objective stays")
@@ -686,6 +689,7 @@ do
 
 	-- Learner Only is unchanged
 	saved.settings.dataSourceMode = "learner"
+	saved.items[1080][2] = { 441 }
 	saved.quests[104] = { [10] = { [1] = { { 114, "Flask of Oil" } }, [3] = { { 814 } } },
 	                      objIndex = { [1] = { type = "monster", id = 114, text = "Flask of Oil" } } }
 	Reload()
@@ -703,6 +707,7 @@ do
 	-- the database plugins' data lives in the overrides and isn't in the Stage 1 snapshot: once it's in, no learner
 	-- setting or mode change may restore that snapshot (it wiped all stock data until a /reload)
 	saved.settings.dataSourceMode = "auto"
+	QL.private.pluginDataLoaded = false
 	QL:ApplyDataSourceMode()
 	itemOverrides[7000] = { "Stock Item", { 123 } }
 	saved.quests[154] = { [10] = { [3] = { { 814 } } }, objIndex = Mapped() }
@@ -726,6 +731,159 @@ do
 	setter = setter:sub(1, (assert(setter:find("end,", 1, true))))
 	assert(setter:find('StaticPopup_Show("QUESTIE_RELOAD")', 1, true) and not setter:find("ApplyLearnerMode", 1, true),
 		"changing Data Source Mode asks for a reload instead of applying in session")
+end
+
+-- Modules/QuestieLearner.lua, Stolen Booty (Konferge): Shipment of Boots only comes from a crate, but the map had pins on
+-- every Southsea Cannoneer. Loot is credited to a dead target, and the crate sits among them. Learned drops went into the
+-- item's override at Stage 1, before the plugins load, and a plugin only writes the fields it has, so an item with a blank
+-- NPC-drop field kept them. They were also saved and sent to other players. Loads the real Learner and plugin API.
+do
+	local Stub = setmetatable({}, {})
+	getmetatable(Stub).__index = function() return Stub end
+	getmetatable(Stub).__call = function() return Stub end
+	local itemFields = { name = 1, npcDrops = 2, objectDrops = 3, itemDrops = 4, vendors = 14 }
+	local itemOverrides = {}
+	local QDB = { itemDataOverrides = itemOverrides, questDataOverrides = {}, npcDataOverrides = {}, objectDataOverrides = {},
+	              private = { itemCache = {}, questCache = {}, npcCache = {}, objectCache = {} },
+	              QueryNPCSingle = function() end, QueryObjectSingle = function() end, QueryQuestSingle = function() end,
+	              QueryItemSingle = function(id, key) -- like the DB handle: an override's field wins whenever it holds data
+	                  local o, field = itemOverrides[id], itemFields[key]
+	                  if o and field and o[field] ~= nil and not (type(o[field]) == "table" and next(o[field]) == nil) then return o[field] end
+	              end }
+	local modules = { QuestieDB = QDB, QuestiePlayer = { currentQuestlog = {} } }
+	local saved = { settings = { enabled = true, learnNpcs = true, learnObjects = true, learnItems = true, learnQuests = true,
+	                             minConfidencePins = 1, dataSourceMode = "auto" },
+	                npcs = {}, quests = {}, items = {}, objects = {} }
+	local env = setmetatable({}, { __index = function(_, k) if _G[k] ~= nil then return _G[k] end return Stub end })
+	env._G = env
+	env.QuestieLoader = { CreateModule = function(_, n) modules[n] = modules[n] or { private = {} }; return modules[n] end,
+	                      ImportModule = function(_, n) modules[n] = modules[n] or setmetatable({ private = {} }, getmetatable(Stub)); return modules[n] end }
+	env.Questie = setmetatable({ Debug = function() end, dbLearner = { global = saved }, db = { char = {}, profile = {}, global = {} } },
+	                           { __index = function() return Stub end })
+	env.QuestieCompat = {}
+	env.GetTime = function() return 100 end
+	env.time = os.time
+	env.UnitGUID = function() return "0xF130000000000001" end
+	env.UnitName = function() return "Southsea Cannoneer" end
+	env.UnitIsDead = function() return true end
+	env.GetNumLootItems = function() return 1 end
+	env.GetLootSlotInfo = function() return nil, "Shipment of Boots" end
+	env.GetLootSlotLink = function() return "|Hitem:5076:0|h[Shipment of Boots]|h" end
+	env.GetItemInfo = function() return "Shipment of Boots", nil, nil, 1, 0, nil, nil, nil, nil, nil, nil, 12, 0 end
+	local ok, err = pcall(Load, core .. "Modules/Libs/QuestiePluginAPI.lua", env)
+	assert(ok, "QuestiePluginAPI.lua loads: " .. tostring(err))
+	ok, err = pcall(Load, core .. "Modules/QuestieLearner.lua", env)
+	assert(ok, "QuestieLearner.lua loads: " .. tostring(err))
+	local QL = modules.QuestieLearner
+	QL.ResolveNpcIdFromGuidAndName = function() return 3382, "Creature" end
+	local plugin = modules.QuestiePluginAPI:RegisterPlugin("StolenBootyTest")
+	local function Stock() -- fresh tables each time: a plugin's record can become the override itself
+		return { [5076] = { "Shipment of Boots", nil, { 3767 }, nil, nil, nil, nil, nil, 1, 0, 0, 12, 0 }, -- as in the WotLK database
+		         [9301] = { "Sold Part", [14] = { 8001 } },
+		         [9302] = { "Boxed Part", [4] = { 8002 } },
+		         [9303] = { "Real Drop", { 8003 } },
+		         [9304] = { "Plain Item", [12] = 12 } } -- the database has the item but no source for it
+	end
+	local function Stage1()
+		for id in pairs(itemOverrides) do itemOverrides[id] = nil end
+		QL.private.pluginDataLoaded = false
+		QL:InjectLearnedData()
+	end
+	local function Finish()
+		plugin:InjectDatabase("ITEM", Stock())
+		QL:OnPluginDataLoaded()
+	end
+	local function Login() Stage1(); Finish() end -- a login or /reload, in the real order
+	local function Field(id, key) return QDB.QueryItemSingle(id, key) end
+
+	-- the report: a saved guess on an item that only comes from an object
+	saved.items[5076] = { "Shipment of Boots", { 3382 }, questRelevant = true }
+	Login()
+	local shown = Field(5076, "npcDrops")
+	assert(shown == nil, "the Cannoneers get no pins for the crate's boots (got " .. tostring(shown and shown[1]) .. ")")
+	assert(Field(5076, "objectDrops")[1] == 3767, "the crate keeps its pin")
+	assert(saved.items[5076][2] == nil, "the saved guess is cleared, so it isn't sent to other players again")
+	assert(saved.items[5076][1] == "Shipment of Boots" and saved.items[5076].questRelevant, "the rest of the record stays")
+	Login()
+	assert(Field(5076, "npcDrops") == nil, "and it stays gone on the next load")
+
+	-- the corpse still targeted while opening the crate
+	QL:OnLootOpened()
+	assert(saved.items[5076][2] == nil, "looting the crate beside a corpse records no drop")
+	assert(Field(5076, "npcDrops") == nil, "and adds no pin")
+
+	-- the other kinds of known source
+	for _, id in ipairs({ 9301, 9302, 9303 }) do
+		saved.items[id] = { "Item", { 999 }, questRelevant = true }
+	end
+	Login()
+	assert(Field(9301, "npcDrops") == nil and Field(9301, "vendors")[1] == 8001, "a vendor counts as a source")
+	assert(Field(9302, "npcDrops") == nil and Field(9302, "itemDrops")[1] == 8002, "so does being inside another item")
+	assert(#Field(9303, "npcDrops") == 1 and Field(9303, "npcDrops")[1] == 8003, "and the database's own drops")
+	assert(saved.items[9301][2] == nil and saved.items[9302][2] == nil and saved.items[9303][2] == nil, "their guesses are cleared too")
+
+	-- items with no known source still learn, live and across loads
+	saved.items[9304] = { "Plain Item", { 777 }, questRelevant = true }
+	saved.items[9305] = { "Odd Gizmo", { 778 }, questRelevant = true }
+	Login()
+	assert(Field(9304, "npcDrops") and Field(9304, "npcDrops")[1] == 777, "an item with no source uses its learned drop")
+	assert(Field(9305, "npcDrops") and Field(9305, "npcDrops")[1] == 778, "so does one the database doesn't have")
+	QL:LearnItemDrop(9304, 779)
+	assert(#saved.items[9304][2] == 2 and #Field(9304, "npcDrops") == 2, "its own list doesn't count as a known source")
+	Login()
+	assert(#Field(9304, "npcDrops") == 2 and #saved.items[9304][2] == 2, "both survive the next load")
+
+	-- before the plugins are in, nothing is known: no learned drops go in, and a credit this early waits for Stage 3
+	Stage1()
+	assert(itemOverrides[9304] and itemOverrides[9304][2] == nil, "Stage 1 adds no learned drops")
+	QL:LearnItemDrop(5076, 3382)
+	assert(saved.items[5076][2] and saved.items[5076][2][1] == 3382, "a credit before the plugins load can't be judged yet")
+	assert(not (itemOverrides[5076] and itemOverrides[5076][2]), "and doesn't reach the override")
+	Finish()
+	assert(saved.items[5076][2] == nil and Field(5076, "npcDrops") == nil, "Stage 3 judges it")
+
+	-- players on older versions still send guesses
+	QL:_ApplyIncomingNetworkMerge("ITEM", 5076, { "Shipment of Boots", { 3382 }, questRelevant = true }, "UPDATE")
+	assert(saved.items[5076][2] == nil, "another player's guess isn't merged into a record")
+	saved.items[5076] = nil
+	QL:_ApplyIncomingNetworkMerge("ITEM", 5076, { "Shipment of Boots", { 3382 }, questRelevant = true }, "NEW")
+	assert(saved.items[5076] and saved.items[5076][2] == nil, "or kept in a new one")
+	QL:_ApplyIncomingNetworkMerge("ITEM", 9304, { "Plain Item", { 780 }, questRelevant = true }, "UPDATE")
+	assert(#saved.items[9304][2] == 3, "an item with no known source still takes them")
+
+	-- other modes are unchanged
+	saved.items[5076][2] = { 3382 }
+	saved.settings.dataSourceMode = "static"
+	Login()
+	assert(Field(5076, "npcDrops") == nil and saved.items[5076][2][1] == 3382, "Static Only neither shows nor clears them")
+	saved.settings.dataSourceMode = "learner"
+	Login()
+	assert(Field(5076, "npcDrops") and Field(5076, "npcDrops")[1] == 3382 and saved.items[5076][2][1] == 3382, "Learner Only still uses them")
+	QL:LearnItemDrop(5076, 3383)
+	assert(#saved.items[5076][2] == 2, "and still records them")
+	saved.settings.dataSourceMode = "auto"
+	saved.settings.enabled = false
+	Login()
+	assert(Field(5076, "npcDrops") == nil and #saved.items[5076][2] == 2, "with the learner off, saved data is left alone")
+end
+
+-- Modules/Options/CreditsTab/QuestieOptionsCredits.lua: the Credits tab says which coa-questie release this is, so players
+-- can tell us what they're running. Upstream's own version number stays 1.6.4 whatever we release.
+do
+	local tabs = {}
+	local env = setmetatable({}, { __index = _G })
+	env.QuestieLoader = { ImportModule = function(_, n)
+		if n == "QuestieOptions" then return { tabs = tabs } end
+		return function(text) return text end -- l10n
+	end }
+	env.Questie = { Colorize = function(_, text) return text end }
+	local ok, err = pcall(Load, core .. "Modules/Options/CreditsTab/QuestieOptionsCredits.lua", env)
+	assert(ok, "QuestieOptionsCredits.lua loads: " .. tostring(err))
+	local args = tabs.credits:Initialize().args
+	assert(args.coa_version and args.coa_version.type == "description", "the Credits tab has a CoA version line")
+	assert(args.coa_version.name():match("^CoA Version: %d+%.%d+"), "it shows a version number")
+	assert(args.credits_header.order < args.coa_version.order and args.coa_version.order < args.maintainer_group.order,
+		"it sits under the Credits header, above Project Maintainer")
 end
 
 -- Compat/HBD.lua: for maps Questie has no size for, the only backup is a real HereBeDragons library. It used to scan
@@ -866,4 +1024,4 @@ end
 assert(Registers("Nozdormu", true) == "Ascension", "the Ascension plugin registers on CoA")
 assert(Registers("Nozdormu", false) == nil, "the Ascension plugin stays off on a stock client")
 
-print("Questie-X CoA regression passed (detection, maps, pins, runtime mode, turn-ins, tracker re-link, DB init window, kill-credit ids, arrow targets, tracker empty line, learned spawns, mode switch, quest giver guesses, item objectives, foreign map data)")
+print("Questie-X CoA regression passed (detection, maps, pins, runtime mode, turn-ins, tracker re-link, DB init window, kill-credit ids, arrow targets, tracker empty line, learned spawns, mode switch, quest giver guesses, item objectives, object-only drops, credits version, foreign map data)")

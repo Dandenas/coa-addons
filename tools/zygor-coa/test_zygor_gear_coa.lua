@@ -4,6 +4,7 @@
 --    it now stays up and is hidden when combat ends.
 -- 2. Item-ItemScore.lua: ZygorItemDB is a stock AzerothCore export, so on CoA every custom item was reported as
 --    "equippable item IDs not present in database". Ascension/CoA clients don't get that warning.
+-- 3. Options.lua: the About page shows which coa-zygor release is installed ("CoA Version: x.y.z").
 -- Usage: lua test_zygor_gear_coa.lua <ZygorGuidesViewerRM directory>
 local root = arg[1] or "ZygorGuidesViewerRM"
 
@@ -86,4 +87,34 @@ assert(missing == 1 and printed[1] and printed[1]:find("60219"), "a stock client
 missing, printed = MissingWarnings(true)
 assert(missing == 0 and #printed == 0, "the CoA client does not report custom items missing from the stock DB")
 
-print("Gear Advisor CoA regression passed (popup combat hide, missing-item warning)")
+---------------------------------------------------------------------------
+-- 3. Options.lua: the About page shows the coa-zygor release ("CoA Version: x.y.z") under Version and Revision.
+---------------------------------------------------------------------------
+do
+	local ZGV = setmetatable({ version = "3.0.253", revision = 253 }, { __index = function() return Stub end })
+	Load("Options.lua", { ZygorGuidesViewer = ZGV })
+	local coa = rawget(ZGV, "coaVersion")
+	assert(type(coa) == "string" and coa:match("^%d+%.%d+%.%d+$"), "Options.lua sets ZGV.coaVersion to x.y.z")
+
+	-- the stand-ins can't build every options page (a later page stops on them), but About is built before that point
+	local _, err = pcall(ZGV.Options_DefineOptions, ZGV)
+	local about = rawget(ZGV, "optionsabout")
+	if about then
+		local args = about.args
+		local line = args.coa_version
+		assert(line and line.type == "description" and line.width == "full", "the About page has a full-width CoA Version line")
+		assert(args.revision.order < line.order and line.order < args.sep1.order, "the CoA Version line sits under Revision, above the support header")
+		local text = line.name()
+		assert(text:find("CoA Version: " .. coa, 1, true), "the line shows the CoA version: " .. text)
+	else
+		-- the full options table needs more of the addon than these stand-ins give; check the source instead
+		print("the About page wasn't built with stand-ins (" .. tostring(err) .. "), checking the source")
+		local src = assert(io.open(root .. "/Options.lua")):read("*a")
+		local block = src:match("coa_version = (%b{})")
+		assert(block and block:find("order = 1.3", 1, true) and block:find("CoA Version: %s", 1, true), "the About page has the CoA Version entry")
+		local rev, mine, sep = src:find("revision = {", 1, true), src:find("coa_version = {", 1, true), src:find("sep1 = {", 1, true)
+		assert(rev and mine and sep and rev < mine and mine < sep, "the CoA Version entry sits between Revision and the support header")
+	end
+end
+
+print("Zygor CoA regression passed (popup combat hide, missing-item warning, CoA version line)")

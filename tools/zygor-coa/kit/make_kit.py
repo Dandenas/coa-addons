@@ -21,6 +21,8 @@ TARGETS = {
                  'Libs/Astrolabe/Load.xml', 'Libs/LibRover-1.0/LibRover-1.0.lua', 'MapCoords.lua',
                  'MapSpotSet.lua', 'Parser.lua', 'Pointer.lua', 'Waypoints.lua',
                  'Options.lua', 'GuideBrowser.lua',
+                 # custom zones (Pale Reach etc.) keep the client's own explored overlays (Helix)
+                 'Foglight.lua',
                  # the gear popup holds a secure button, so hiding it in combat was blocked
                  'Item-Upgrades.lua'],
         'copy': ['CoAZones.lua', 'Data-WOTLK/CoA-ClassSpecs.lua', 'Libs/Astrolabe/AstrolabeCoAData.lua',
@@ -86,6 +88,10 @@ TARGETS = {
         # a /reload; that no longer happens, and a mode change or data reset asks for a reload (QuestieLearner.lua,
         # QuestieInit.lua, QuestieOptionsDatabase.lua).
         # World map pins kept the map's old size when something resized it after they were drawn (HBD.lua).
+        # Guessed drops stayed on items with a blank NPC-drop field, because they went in before the plugins and a plugin only
+        # writes the fields it has, so a crate's item got pins on every nearby mob. They're now only used for items with no
+        # known source, decided after the plugins load, and guesses for the rest aren't recorded, kept or shared (QuestieLearner.lua).
+        # The Credits tab shows the coa-questie version; change COA_VERSION with every release (QuestieOptionsCredits.lua).
         'pristine': {rel: os.path.join(ADDONS, 'Questie-X', '_CoA_original', rel)
                      for rel in ('Modules/QuestieServer.lua', 'Compat/Compat.lua',
                                  'Modules/FramePool/QuestieFramePool.lua', 'Modules/QuestieInit.lua',
@@ -93,12 +99,14 @@ TARGETS = {
                                  'Modules/QuestieLearner.lua', 'Modules/Quest/QuestieQuestPrivates.lua',
                                  'Modules/Arrow/QuestieArrow.lua', 'Compat/HBD.lua',
                                  'Modules/Tracker/QuestieTracker.lua',
-                 'Modules/Options/DatabaseTab/QuestieOptionsDatabase.lua')},
+                 'Modules/Options/DatabaseTab/QuestieOptionsDatabase.lua',
+                 'Modules/Options/CreditsTab/QuestieOptionsCredits.lua')},
         'edit': ['Modules/QuestieServer.lua', 'Compat/Compat.lua', 'Modules/FramePool/QuestieFramePool.lua',
                  'Modules/QuestieInit.lua', 'Modules/Quest/QuestieQuest.lua', 'Database/QuestieDB.lua',
                  'Modules/QuestieLearner.lua', 'Modules/Quest/QuestieQuestPrivates.lua',
                  'Modules/Arrow/QuestieArrow.lua', 'Compat/HBD.lua', 'Modules/Tracker/QuestieTracker.lua',
-                 'Modules/Options/DatabaseTab/QuestieOptionsDatabase.lua'],
+                 'Modules/Options/DatabaseTab/QuestieOptionsDatabase.lua',
+                 'Modules/Options/CreditsTab/QuestieOptionsCredits.lua'],
         'copy': [],
     },
     'questiedb': {
