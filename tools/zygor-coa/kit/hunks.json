@@ -4,7 +4,7 @@
    "files.xml": [
     {
      "old": "\n\t<Script file=\"ZygorGuidesViewer.lua\"/>\n\t<Script file=\"GuideMenuHover.lua\"/>\n\t<Script file=\"TargetPreview.lua\"/>",
-     "new": "\n\t<Script file=\"ZygorGuidesViewer.lua\"/>\n\t<Script file=\"CoAZones.lua\"/>\n\t<Script file=\"GuideMenuHover.lua\"/>\n\t<Script file=\"TargetPreview.lua\"/>"
+     "new": "\n\t<Script file=\"ZygorGuidesViewer.lua\"/>\n\t<Script file=\"CoAZones.lua\"/>\n\t<Script file=\"CoAGuides.lua\"/>\n\t<Script file=\"GuideMenuHover.lua\"/>\n\t<Script file=\"TargetPreview.lua\"/>"
     },
     {
      "old": "\t<Script file=\"Code-WOTLK\\Item-DataTables.lua\"/>\n\t<Script file=\"Data-WOTLK\\Item-Statweights.lua\"/>\n\t<Script file=\"Data-WOTLK\\GearFinderItemMeta.lua\"/>\n\t<Script file=\"Data-WOTLK\\GearFinderVendorSources.lua\"/>",
@@ -218,6 +218,12 @@
      "old": "\tif not item then return end\n\tif ZGV:IsPlayerInCombat() then\n\t\tif Upgrades.EquipPopup then Upgrades.EquipPopup:Hide() end\n\t\tif ZGV.NotificationCenter then ZGV.NotificationCenter:RemoveEntry(\"ZygorItemPopup\") end\n\t\treturn false",
      "new": "\tif not item then return end\n\tif ZGV:IsPlayerInCombat() then\n\t\tUpgrades:HideEquipPopup()\n\t\tif ZGV.NotificationCenter then ZGV.NotificationCenter:RemoveEntry(\"ZygorItemPopup\") end\n\t\treturn false"
     }
+   ],
+   "Guides/Autoload.xml": [
+    {
+     "old": "\t<Script file=\"Legendary\\AresLegendariesWotLK.lua\"/>\n\t<Script file=\"Guide01.lua\"/>\n\t<Script file=\"Guide02.lua\"/>\n\t<Script file=\"Guide03.lua\"/>\n\t<Script file=\"Guide04.lua\"/>\n\t<Script file=\"Guide05.lua\"/>\n\t<Script file=\"Guide06.lua\"/>\n\t<Script file=\"Guide07.lua\"/>\n\t<Script file=\"Guide08.lua\"/>\n\t<Script file=\"Guide09.lua\"/>\n\t<Script file=\"Guide10.lua\"/>\n\t<Script file=\"Guide11.lua\"/>\n\t<Script file=\"Guide12.lua\"/>\n\t<Script file=\"Guide13.lua\"/>\n\t<Script file=\"Guide14.lua\"/>\n\t<Script file=\"Guide15.lua\"/>\n\t<Script file=\"Guide16.lua\"/>\n\t<Script file=\"Guide17.lua\"/>\n\t<Script file=\"Guide18.lua\"/>\n\t<Script file=\"Guide19.lua\"/>\n\t<Script file=\"Guide20.lua\"/>\n\t<Script file=\"Guide21.lua\"/>\n\t<Script file=\"Guide22.lua\"/>\n\t<Script file=\"Guide23.lua\"/>\n\t<Script file=\"Guide24.lua\"/>\n\t<Script file=\"Guide25.lua\"/>\n\t<Script file=\"Guide26.lua\"/>\n\t<Script file=\"Guide27.lua\"/>\n\t<Script file=\"Guide28.lua\"/>\n\t<Script file=\"Guide29.lua\"/>\n\t<Script file=\"Guide30.lua\"/>\n\t<Script file=\"Guide31.lua\"/>\n\t<Script file=\"Guide32.lua\"/>\n\t<Script file=\"Guide33.lua\"/>\n\t<Script file=\"Guide34.lua\"/>\n\t<Script file=\"Guide35.lua\"/>\n\t<Script file=\"Guide36.lua\"/>\n\t<Script file=\"Guide37.lua\"/>\n\t<Script file=\"Guide38.lua\"/>\n\t<Script file=\"Guide39.lua\"/>\n\t<Script file=\"Guide40.lua\"/>\n\n</Ui>\n",
+     "new": "\t<Script file=\"Legendary\\AresLegendariesWotLK.lua\"/>\n\t<Script file=\"Guide01.lua\"/>\n\t<!-- coa-zygor: CoA class letters + shared starter quests for the guides above (keep last) -->\n\t<Script file=\"CoAStarterSteps.lua\"/>\n\n\t<!-- Empty Guide02-Guide40 slots removed: each missing file logged an \"Error loading\" line at startup.\n\t     To add your own guide, create Guide02.lua (and so on) here and add a matching Script line above. -->\n</Ui>\n"
+    }
    ]
   },
   "copy": [
@@ -231,7 +237,9 @@
    "ZygorTalentAdvisorCOA/Overlay.lua",
    "ZygorTalentAdvisorCOA/Preview.lua",
    "ZygorTalentAdvisorCOA/Load.lua",
-   "ZygorTalentAdvisorCOA/Options.lua"
+   "ZygorTalentAdvisorCOA/Options.lua",
+   "CoAGuides.lua",
+   "Guides/CoAStarterSteps.lua"
   ]
  },
  "tomtom": {

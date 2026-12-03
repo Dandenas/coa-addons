@@ -2,6 +2,7 @@
 
 	<Script file="ZygorGuidesViewer.lua"/>
 	<Script file="CoAZones.lua"/>
+	<Script file="CoAGuides.lua"/>
 	<Script file="GuideMenuHover.lua"/>
 	<Script file="TargetPreview.lua"/>
 	<Script file="Ver.lua"/>

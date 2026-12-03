@@ -84,7 +84,7 @@ def plan(addon, root, kit):
             path = os.path.join(root, rel)
             if not os.path.exists(path):
                 continue
-            text, crlf = read(path)
+            text, crlf = changes[rel] if rel in changes else read(path)  # keep this run's edits
             text, removed = prune_autoload(text, os.path.dirname(path), pattern)
             if removed:
                 changes[rel] = (text, crlf)

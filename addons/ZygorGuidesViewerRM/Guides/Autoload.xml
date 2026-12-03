@@ -144,6 +144,8 @@
 	<Script file="PetsMounts\AresPetsMountsAlliance.lua"/>
 	<Script file="Legendary\AresLegendariesWotLK.lua"/>
 	<Script file="Guide01.lua"/>
+	<!-- coa-zygor: CoA class letters + shared starter quests for the guides above (keep last) -->
+	<Script file="CoAStarterSteps.lua"/>
 
 	<!-- Empty Guide02-Guide40 slots removed: each missing file logged an "Error loading" line at startup.
 	     To add your own guide, create Guide02.lua (and so on) here and add a matching Script line above. -->
