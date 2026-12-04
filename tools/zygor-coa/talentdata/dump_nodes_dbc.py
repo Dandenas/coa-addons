@@ -1,7 +1,6 @@
 """Dumps CoA's talent tree nodes from the client's DBFilesClient\\CharacterAdvancement.dbc into nodes.tsv
-(ID, name, class file, tab, spells, node shape, parents, AE cost, TE cost, auto-grant level, row gate). The talent
-window and the server both use this file
-(the server's copy had the same sha256 on 2026-12-03).
+(ID, name, class file, tab, spells, node shape, parents, AE cost, TE cost, auto-grant level, row gate, choice slot).
+The talent window and the server both use this file (the server's copy had the same sha256 on 2026-12-03).
 
   python dump_nodes_dbc.py "D:\\COA Client\\Data" nodes.tsv nodes-20261001.tsv
 
@@ -31,6 +30,10 @@ OFF_PARENTS, MAX_PARENTS = 415, 5
 # Row gate: points that must be spent in the node's tab before it can be taken (0, 8 or 23 in every CoA tree on
 # 12/03). Seen in game: a level 60 Blessings Load with 22 points above the last row showed that row locked, "1".
 OFF_GATE = 156
+# Choice slot: talents with the same non-zero value here share one spot in the tree (the node with arrows), and only
+# one of them can be taken. 0 = a normal node. On 12/04 all 295 slots' talents had the same column/row (floats at
+# 398/402). Seen in game: Vizier's Lifemender was refused next to Melioration, which shares its slot.
+OFF_CHOICE = 116
 
 # The last patch (in name order) that has the file wins, like the client's own patch order.
 blob, src = None, None
@@ -75,12 +78,12 @@ for i in range(nrec):
             break
         parents.append(x)
     rows.append((nid, text(u(OFF_NAME)), cls, tab, spells, text(u(OFF_SHAPE)), parents, u(OFF_AE), u(OFF_TE), u(OFF_GRANT),
-                 u(OFF_GATE)))
+                 u(OFF_GATE), u(OFF_CHOICE)))
 with open(OUT, 'w', encoding='utf-8', newline='\n') as out:
-    for nid, name, cls, tab, spells, shape, parents, ae, te, grant, gate in sorted(rows):
-        out.write('%d\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\n' % (nid, name.replace('\t', ' '), cls, tab_name.get(tab, 'tab%d' % tab),
+    for nid, name, cls, tab, spells, shape, parents, ae, te, grant, gate, choice in sorted(rows):
+        out.write('%d\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n' % (nid, name.replace('\t', ' '), cls, tab_name.get(tab, 'tab%d' % tab),
                                                               ','.join(map(str, spells)), shape, ','.join(map(str, parents)),
-                                                              ae, te, grant, gate))
+                                                              ae, te, grant, gate, choice))
 print('nodes', len(rows), 'from', os.path.basename(src), '| tabs named', len(tab_name))
 
 # spells.tsv next to nodes.tsv: name + description (Spell.dbc) of every spell on those nodes. The build

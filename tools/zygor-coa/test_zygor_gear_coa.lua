@@ -117,4 +117,104 @@ do
 	end
 end
 
-print("Zygor CoA regression passed (popup combat hide, missing-item warning, CoA version line)")
+---------------------------------------------------------------------------
+-- 4. Options.lua: Gear Advisor > Prompting has a "Keep Heirlooms Equipped" switch for the existing
+--    autogear_keepheirlooms setting (on by default; Item-ItemScore's GetHeirloomInfo reads it).
+---------------------------------------------------------------------------
+do
+	local src = assert(io.open(root .. "/Options.lua")):read("*a")
+	assert(src:find("autogear_keepheirlooms = true,", 1, true), "keep heirlooms is on by default")
+	local block = src:match("autogear_keepheirlooms = (%b{})")
+	assert(block and block:find('type = "toggle"', 1, true), "the Gear Advisor options have a Keep Heirlooms switch")
+	local order = tonumber(block:match("order = ([%d%.]+)"))
+	assert(order and order > 3.6 and order < 4.1, "the switch sits in the Prompting section")
+	assert(block:find("ScheduleEquipRescore", 1, true), "flipping the switch rescans for upgrades")
+	local isrc = assert(io.open(root .. "/Item-ItemScore.lua")):read("*a")
+	assert(isrc:find("return ZGV.db.profile.autogear_keepheirlooms, 60", 1, true), "the heirloom check reads the switch")
+end
+
+---------------------------------------------------------------------------
+-- 5. ZygorGuidesViewer.lua: below the level set in the options (30 by default) auto-repair asks first, with
+--    the cost and your gold. "Not now" stops asking until the next login; closing the vendor closes the
+--    question. From that level on, or with the setting off, it repairs as before.
+---------------------------------------------------------------------------
+do
+	local src = assert(io.open(root .. "/ZygorGuidesViewer.lua")):read("*a")
+	local s = src:find('tinsert(me.startups, {"AutoSellRepair"', 1, true)
+	local e = s and select(2, src:find("\nend})", s, true))
+	assert(s and e, "ZygorGuidesViewer.lua has the AutoSellRepair startup")
+	local chunk = assert(loadstring(src:sub(s, e), "AutoSellRepair"))
+
+	local level, money, cost, repairs, hidden = 20, 50000, 12345, 0, 0
+	local shown, printed = {}, {}
+	local profile = { autosellgrey = false, autorepair = 2, autorepair_ask = true, autorepair_ask_level = 30 }
+	local onEvent, dialog
+	local function Startup()  -- a new login: the startup runs again
+		local env = setmetatable({
+			tinsert = table.insert,
+			me = { startups = {} },
+			ZGV = { db = { profile = profile }, Print = function(_, m) printed[#printed + 1] = m end,
+				GetMoneyString = function(c) return tostring(c) .. "c" end },
+			CreateFrame = function()
+				return { RegisterEvent = function() end, SetScript = function(_, _, fn) onEvent = fn end }
+			end,
+			StaticPopupDialogs = {},
+			StaticPopup_Show = function(which, a, b) shown[#shown + 1] = { which = which, a = a, b = b } end,
+			StaticPopup_Hide = function(which) if which == "ZYGOR_COA_AUTOREPAIR" then hidden = hidden + 1 end end,
+			UnitLevel = function() return level end,
+			CanMerchantRepair = function() return true end,
+			GetRepairAllCost = function() return cost end,
+			GetMoney = function() return money end,
+			RepairAllItems = function() repairs = repairs + 1 end,
+		}, { __index = _G })
+		setfenv(chunk, env)
+		chunk()
+		env.me.startups[1][2](env.ZGV)
+		dialog = env.StaticPopupDialogs.ZYGOR_COA_AUTOREPAIR
+		assert(onEvent and dialog, "the startup sets up the vendor handler and the question")
+	end
+	local function Visit() onEvent(nil, "MERCHANT_SHOW") end
+
+	Startup()
+	Visit()  -- level 20, asks below 30
+	assert(repairs == 0 and #shown == 1 and shown[1].which == "ZYGOR_COA_AUTOREPAIR", "below level 30 it asks instead of repairing")
+	assert(shown[1].a == "12345c" and shown[1].b == "50000c", "the question shows the cost and your gold")
+	assert(dialog.text:find("%s", 1, true) and dialog.text:find("below level 30", 1, true), "the question names the level")
+	dialog.OnAccept()
+	assert(repairs == 1 and printed[#printed]:find("12345c", 1, true), "Repair repairs and prints the cost")
+	onEvent(nil, "MERCHANT_CLOSED")
+	assert(hidden == 1, "closing the vendor closes the question")
+	dialog.OnCancel(nil, nil, "clicked")  -- Not now
+	Visit()
+	assert(#shown == 1 and repairs == 1, "after Not now it stops asking (and doesn't repair) this session")
+	Startup()  -- next login
+	Visit()
+	assert(#shown == 2 and repairs == 1, "Not now lasts until the next login")
+	level = 30
+	Visit()
+	assert(#shown == 2 and repairs == 2, "from the level on it repairs as before")
+	level, profile.autorepair_ask = 20, false
+	Visit()
+	assert(#shown == 2 and repairs == 3, "with the setting off it repairs as before")
+	profile.autorepair_ask, profile.autorepair_ask_level = true, 10
+	Visit()
+	assert(#shown == 2 and repairs == 4, "the slider sets the level (20 is above 10)")
+	profile.autorepair_ask_level, profile.autorepair = 30, 1
+	Visit()
+	assert(#shown == 2 and repairs == 4, "auto-repair off: nothing happens")
+	profile.autorepair, level, cost = 2, 40, 60000
+	Visit()
+	assert(#shown == 2 and repairs == 4, "it doesn't repair what you can't pay for")
+
+	-- the options: on by default at 30, the slider greyed out while the box is off
+	local osrc = assert(io.open(root .. "/Options.lua")):read("*a")
+	assert(osrc:find("autorepair_ask = true,", 1, true) and osrc:find("autorepair_ask_level = 30,", 1, true), "on at 30 by default")
+	local box = osrc:match("autorepair_ask = (%b{})")
+	local slider = osrc:match("autorepair_ask_level = (%b{})")
+	assert(box and box:find('type = "toggle"', 1, true) and box:find("order = 8.1", 1, true), "a checkbox under Auto-repair")
+	assert(slider and slider:find('type = "range"', 1, true) and slider:find("order = 8.2", 1, true)
+		and slider:find("min = 2,", 1, true) and slider:find("max = 60,", 1, true), "a level slider under it")
+	assert(slider:find("not self.db.profile.autorepair_ask", 1, true), "the slider is greyed out while the box is off")
+end
+
+print("Zygor CoA regression passed (popup combat hide, missing-item warning, CoA version line, keep-heirlooms switch, low-level repair question)")

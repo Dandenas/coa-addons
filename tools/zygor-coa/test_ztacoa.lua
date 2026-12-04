@@ -888,7 +888,10 @@ do
 	-- Builds that lost points above the last row get their spare points there (hand fixes), so the last row opens.
 	local rime, vizier, ancestry = C.NECROMANCER.specs.Rime, C.PROPHET.specs.Vizier, C.BARBARIAN.specs.Ancestry
 	Before(rime, "Blood and Ice", "Soulfreeze", "Rime")
-	Before(vizier, "Lifemender", "Shadra's Aid", "Vizier")
+	-- Vizier: Blight Antidote (node 11788), as in Helix's tested build. 1.3.0 took Lifemender, but it shares one
+	-- choice slot with Melioration (DBC offset 116), so the game refused it and the last row stayed shut (12/04).
+	Before(vizier, "Blight Antidote", "Shadra's Aid", "Vizier")
+	assert(Pos(vizier, "Melioration") and not Pos(vizier, "Lifemender"), "Vizier: Lifemender shares Melioration's choice slot")
 	Before(ancestry, "Ancestral Spirit", "The Spins", "Ancestry")
 	local spirit2
 	for _, p in ipairs(ancestry.specPath) do if p.n == "Ancestral Spirit" and p.rank == 2 then spirit2 = true end end

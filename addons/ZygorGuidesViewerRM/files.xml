@@ -71,4 +71,7 @@
 	<!-- UI Widget Framework + Gold Guide (must load AFTER main frame) -->
 	<Include file="UiWidgets\files.xml"/>
 	<Include file="GoldUI\Gold.xml"/>
+
+	<!-- coa-zygor: performance profiler window (/zperf, Options > About > Open Profiler) -->
+	<Script file="CoAProfiler.lua"/>
 </Ui>

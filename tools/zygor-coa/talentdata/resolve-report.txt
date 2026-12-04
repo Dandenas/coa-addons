@@ -55,7 +55,7 @@ ORDER     Necromancer / Rime / specPath: Soulfreeze now after Champion of Kel'th
 ORDER     Necromancer / Rime / specPath: Master Lich now after Soulfreeze (it hangs from a talent placed later)
 REPLACED  Venomancer / Stalking / specPath: Widow's Fang (Sidekick node 9324) -> node 9324 Black Widow (description match 0.30)
 LEFT OUT  Venomancer / Vizier / specPath: Advisor's Perfidy (Sidekick node 6140) rank 2 - the live talent has 1 rank(s)
-ADDED     Venomancer / Vizier / specPath: Lifemender (node 7734) - Added with the build's spare point: the last row needs 23 points in this tree and the build had 22 above it. Serpent's Fang and Alkahest now heal more nearby allies.
+ADDED     Venomancer / Vizier / specPath: Blight Antidote (node 11788) - Added with the build's spare point: the last row needs 23 points in this tree and the build had 22 above it. A curse dispel for your allies, as in Helix's tested Vizier build.
 MOVED     Pyromancer / Draconic / specPath: Agonizing Burns (Sidekick node 29964) -> node 33863 Agonizing Burns (description match 0.71)
 MOVED     Pyromancer / Draconic / specPath: Timed Attacks (Sidekick node 33863) -> node 29964 Timed Attacks (description match 0.50)
 REPLACED  Pyromancer / Draconic / specPath: Draconic Invocation (Sidekick node 29961) -> node 29961 Invoke (description match 0.00)

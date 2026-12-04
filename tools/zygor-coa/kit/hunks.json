@@ -17,6 +17,10 @@
     {
      "old": "\n\t<Script file=\"Foglight.lua\"/>\n\t<Script file=\"MapCoords.lua\"/>\n",
      "new": "\n\t<Script file=\"Foglight.lua\"/>\n\t<Script file=\"FoglightCoAData.lua\"/>\n\t<Script file=\"MapCoords.lua\"/>\n"
+    },
+    {
+     "old": "\t<Include file=\"UiWidgets\\files.xml\"/>\n\t<Include file=\"GoldUI\\Gold.xml\"/>\n</Ui>\n",
+     "new": "\t<Include file=\"UiWidgets\\files.xml\"/>\n\t<Include file=\"GoldUI\\Gold.xml\"/>\n\n\t<!-- coa-zygor: performance profiler window (/zperf, Options > About > Open Profiler) -->\n\t<Script file=\"CoAProfiler.lua\"/>\n</Ui>\n"
     }
    ],
    "Goal.lua": [
@@ -150,11 +154,27 @@
    "Options.lua": [
     {
      "old": "local LS = me.LS\nlocal DL = me.DL\n\nlocal function GetClassTagFromID(classID)",
-     "new": "local LS = me.LS\nlocal DL = me.DL\n\nlocal COA_VERSION = \"1.3.0\" -- coa-zygor release: change this with every release\nme.coaVersion = COA_VERSION\n\nlocal function GetClassTagFromID(classID)"
+     "new": "local LS = me.LS\nlocal DL = me.DL\n\nlocal COA_VERSION = \"1.3.1\" -- coa-zygor release: change this with every release\nme.coaVersion = COA_VERSION\n\nlocal function GetClassTagFromID(classID)"
     },
     {
-     "old": "\t\t\t\tname = function()\n\t\t\t\t\treturn (\"Revision: %s\"):format(tostring(self.revision or \"unknown\"))\n\t\t\t\tend,\n\t\t\t\twidth = \"full\",",
-     "new": "\t\t\t\tname = function()\n\t\t\t\t\treturn (\"Revision: %s\"):format(tostring(self.revision or \"unknown\"))\n\t\t\t\tend,\n\t\t\t\twidth = \"full\",\n\t\t\t},\n\t\t\tcoa_version = {\n\t\t\t\torder = 1.3,\n\t\t\t\ttype = \"description\",\n\t\t\t\tname = function()\n\t\t\t\t\treturn (\"|cff87ceebCoA Version: %s|r\"):format(COA_VERSION)\n\t\t\t\tend,\n\t\t\t\twidth = \"full\","
+     "old": "\t\t\tautosellgrey = true,\n\t\t\tautorepair = 2, -- 1=off, 2=own gold, 3=guild then own, 4=own then guild\n\n\t\t}",
+     "new": "\t\t\tautosellgrey = true,\n\t\t\tautorepair = 2, -- 1=off, 2=own gold, 3=guild then own, 4=own then guild\n\t\t\tautorepair_ask = true, -- coa-zygor: below autorepair_ask_level, auto-repair asks first\n\t\t\tautorepair_ask_level = 30,\n\n\t\t}"
+    },
+    {
+     "old": "\t\t\t\twidth = \"full\",\n\t\t\t},\n\t\t\tsep1 = {\n\t\t\t\torder = 2,",
+     "new": "\t\t\t\twidth = \"full\",\n\t\t\t},\n\t\t\tcoa_version = {\n\t\t\t\torder = 1.3,\n\t\t\t\ttype = \"description\",\n\t\t\t\tname = function()\n\t\t\t\t\treturn (\"|cff87ceebCoA Version: %s|r\"):format(COA_VERSION)\n\t\t\t\tend,\n\t\t\t\twidth = \"full\",\n\t\t\t},\n\t\t\tsep1 = {\n\t\t\t\torder = 2,"
+    },
+    {
+     "old": "\t\t\t\tfunc = function() ZGV:BugReport() end,\n\t\t\t\torder = 2.1,\n\t\t\t\twidth = \"full\",\n\t\t\t},",
+     "new": "\t\t\t\tfunc = function() ZGV:BugReport() end,\n\t\t\t\torder = 2.1,\n\t\t\t\twidth = \"full\",\n\t\t\t},\n\t\t\t-- coa-zygor: performance profiler window (CoAProfiler.lua)\n\t\t\tprofiler = {\n\t\t\t\tname = \"Open Profiler\",\n\t\t\t\tdesc = \"Opens a window that times Zygor's own functions while you play. If the game lags with Zygor, open it, do what lags, then send a screenshot or use Copy. Nothing is timed until it opens, and closing it removes the timing. Also: /zperf\",\n\t\t\t\ttype = \"execute\",\n\t\t\t\tfunc = function() if ZGV.CoAProfiler then ZGV.CoAProfiler:Open() end end,\n\t\t\t\torder = 2.2,\n\t\t\t\twidth = \"full\",\n\t\t\t},"
+    },
+    {
+     "old": "\t\t\t\tdisabled = function() return not self.db.profile.autogear end,\n\t\t\t},\n\t\t\tmasterloot_notices = {\n\t\t\t\torder = 4.1,",
+     "new": "\t\t\t\tdisabled = function() return not self.db.profile.autogear end,\n\t\t\t},\n\t\t\t-- coa-zygor: a switch for the existing keep-heirlooms setting (on by default, no switch upstream)\n\t\t\tautogear_keepheirlooms = {\n\t\t\t\torder = 4.05,\n\t\t\t\tname = \"Keep Heirlooms Equipped\",\n\t\t\t\tdesc = \"Don't suggest replacing an equipped heirloom with a regular item. Turn this off to score heirlooms like any other item: a better regular item can replace them, and heirlooms in your bags are no longer suggested over better gear.\",\n\t\t\t\ttype = \"toggle\",\n\t\t\t\twidth = \"full\",\n\t\t\t\tset = function(i,v)\n\t\t\t\t\tSetter_Simple(i,v)\n\t\t\t\t\tif ZGV.ItemScore and ZGV.ItemScore.ScheduleEquipRescore then ZGV.ItemScore:ScheduleEquipRescore() end\n\t\t\t\tend,\n\t\t\t\tdisabled = function() return not self.db.profile.autogear end,\n\t\t\t},\n\t\t\tmasterloot_notices = {\n\t\t\t\torder = 4.1,"
+    },
+    {
+     "old": "\t\t\t\t},\n\t\t\t\twidth = \"double\",\n\t\t\t},\n\t\t\tsources_desc = {",
+     "new": "\t\t\t\t},\n\t\t\t\twidth = \"double\",\n\t\t\t},\n\t\t\t-- coa-zygor: low-level characters are often short on gold, so auto-repair can ask first below a level\n\t\t\tautorepair_ask = {\n\t\t\t\torder = 8.1,\n\t\t\t\tname = \"Ask Before Auto-repair at Low Level\",\n\t\t\t\tdesc = \"Below the level set here, auto-repair shows the cost and your gold and asks first, because low-level characters are often short on gold. From that level on it repairs as before. The setting stays on, so every new character is asked again until it reaches the level.\",\n\t\t\t\ttype = \"toggle\",\n\t\t\t\twidth = \"full\",\n\t\t\t\tdisabled = function() return (tonumber(self.db.profile.autorepair) or 1) <= 1 end,\n\t\t\t},\n\t\t\tautorepair_ask_level = {\n\t\t\t\torder = 8.2,\n\t\t\t\tname = \"Ask Below Level\",\n\t\t\t\tdesc = \"Auto-repair asks first on characters below this level.\",\n\t\t\t\ttype = \"range\",\n\t\t\t\tmin = 2,\n\t\t\t\tmax = 60,\n\t\t\t\tstep = 1,\n\t\t\t\twidth = \"double\",\n\t\t\t\tdisabled = function() return (tonumber(self.db.profile.autorepair) or 1) <= 1 or not self.db.profile.autorepair_ask end,\n\t\t\t},\n\t\t\tsources_desc = {"
     },
     {
      "old": "\tif self.optionsgear then LibStub(\"AceConfig-3.0\"):RegisterOptionsTable(\"ZygorGuidesViewer-Gear\", self.optionsgear, \"zggear\") end\n\tif self.optionsitemscore then LibStub(\"AceConfig-3.0\"):RegisterOptionsTable(\"ZygorGuidesViewer-ItemScore\", self.optionsitemscore, \"zgitemscore\") end\nend\n",
@@ -376,6 +396,16 @@
      "old": "\t[\"gold_auc_final3_header\"] = \"06-3) Review the Inventory tab\",\n\t[\"gold_auc_final3_sum\"] = \"Use the Inventory tab to track items you've bought and prepare them for resale.\",\n\t[\"gold_app_no_goldguide\"] = \"You don't have the full Gold Guide installed. No trend data is available.\",\n\t[\"gold_app_no_scan_data\"] = \"Current prices unknown. Please scan the Auction House to collect data.\",\n\t[\"gold_app_no_servertrends\"] = \"No trend data for this realm. Use client to download it.\",\n\t[\"gold_app_old_scan_data\"] = \"Speak with an Auctioneer and Scan to update.\",\n\t[\"gold_app_old_servertrends\"] = \"Trend data is out of date (%s). Use client to update it.\",\n\n} end)",
      "new": "\t[\"gold_auc_final3_header\"] = \"06-3) Review the Inventory tab\",\n\t[\"gold_auc_final3_sum\"] = \"Use the Inventory tab to track items you've bought and prepare them for resale.\",\n\n} end)"
     }
+   ],
+   "ZygorGuidesViewer.lua": [
+    {
+     "old": "-- Auto-sell grey items and auto-repair when visiting a merchant\ntinsert(me.startups, {\"AutoSellRepair\", function(self)\n\tlocal merchantFrame = CreateFrame(\"Frame\")\n\tmerchantFrame:RegisterEvent(\"MERCHANT_SHOW\")\n\tmerchantFrame:SetScript(\"OnEvent\", function()\n\t\t-- Auto-sell grey items\n\t\tif ZGV.db.profile.autosellgrey then",
+     "new": "-- Auto-sell grey items and auto-repair when visiting a merchant\ntinsert(me.startups, {\"AutoSellRepair\", function(self)\n\t-- coa-zygor: low-level characters are often short on gold, so below the level set in the options (Gear\n\t-- Advisor > Vendor & Convenience, 30 by default) auto-repair asks first. \"Not now\" stops asking until the\n\t-- next login or /reload; closing the vendor only closes the question.\n\tlocal notNow = false\n\tlocal function Repair(cost)\n\t\tRepairAllItems()\n\t\tZGV:Print(\"Repaired all items for \" .. ZGV.GetMoneyString(cost))\n\tend\n\tlocal function AsksFirst()\n\t\tlocal p = ZGV.db.profile\n\t\treturn p.autorepair_ask and UnitLevel(\"player\") < (tonumber(p.autorepair_ask_level) or 30)\n\tend\n\tStaticPopupDialogs[\"ZYGOR_COA_AUTOREPAIR\"] = {\n\t\ttext = \"\",\n\t\tbutton1 = \"Repair\",\n\t\tbutton2 = \"Not now\",\n\t\tOnAccept = function()\n\t\t\tlocal cost = CanMerchantRepair() and GetRepairAllCost() or 0\n\t\t\tif cost > 0 and cost <= GetMoney() then Repair(cost) end\n\t\tend,\n\t\tOnCancel = function(_, _, reason)\n\t\t\tif reason == \"clicked\" then notNow = true end -- \"Not now\" or Escape\n\t\tend,\n\t\ttimeout = 0,\n\t\thideOnEscape = 1,\n\t}\n\n\tlocal merchantFrame = CreateFrame(\"Frame\")\n\tmerchantFrame:RegisterEvent(\"MERCHANT_SHOW\")\n\tmerchantFrame:RegisterEvent(\"MERCHANT_CLOSED\")\n\tmerchantFrame:SetScript(\"OnEvent\", function(_, event)\n\t\tif event == \"MERCHANT_CLOSED\" then\n\t\t\tStaticPopup_Hide(\"ZYGOR_COA_AUTOREPAIR\")\n\t\t\treturn\n\t\tend\n\t\t-- Auto-sell grey items\n\t\tif ZGV.db.profile.autosellgrey then"
+    },
+    {
+     "old": "\t\t\tlocal cost = GetRepairAllCost()\n\t\t\tif cost > 0 and cost <= GetMoney() then\n\t\t\t\tRepairAllItems()\n\t\t\t\tZGV:Print(\"Repaired all items for \" .. ZGV.GetMoneyString(cost))\n\t\t\tend\n\t\tend",
+     "new": "\t\t\tlocal cost = GetRepairAllCost()\n\t\t\tif cost > 0 and cost <= GetMoney() then\n\t\t\t\tif not AsksFirst() then\n\t\t\t\t\tRepair(cost)\n\t\t\t\telseif not notNow then\n\t\t\t\t\tStaticPopupDialogs[\"ZYGOR_COA_AUTOREPAIR\"].text = \"Zygor auto-repair\\n\\nRepair all your gear for %s?\\nYou have %s.\\n\\n\"\n\t\t\t\t\t\t.. \"|cff999999Zygor asks first below level \" .. (tonumber(ZGV.db.profile.autorepair_ask_level) or 30)\n\t\t\t\t\t\t.. \". Change this in Zygor Options > Gear Advisor.|r\"\n\t\t\t\t\tStaticPopup_Show(\"ZYGOR_COA_AUTOREPAIR\", ZGV.GetMoneyString(cost), ZGV.GetMoneyString(GetMoney()))\n\t\t\t\tend\n\t\t\tend\n\t\tend"
+    }
    ]
   },
   "copy": [
@@ -392,7 +422,8 @@
    "ZygorTalentAdvisorCOA/Options.lua",
    "CoAGuides.lua",
    "Guides/CoAStarterSteps.lua",
-   "FoglightCoAData.lua"
+   "FoglightCoAData.lua",
+   "CoAProfiler.lua"
   ]
  },
  "tomtom": {

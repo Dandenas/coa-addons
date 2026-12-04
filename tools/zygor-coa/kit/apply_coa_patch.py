@@ -113,6 +113,7 @@ def run_tests(zygor_root, tomtom_root, healbot_root=None, buttonforge_root=None,
         tests.append([LUA, 'test_ztacoa.lua', zygor_root])
         tests.append([LUA, 'test_zygor_gold_coa.lua', zygor_root])
         tests.append([LUA, 'test_foglight_coa.lua', zygor_root])
+        tests.append([LUA, 'test_zygor_profiler_coa.lua', zygor_root])
         if os.path.isdir(UPSTREAM_TESTS):
             for dirpath, _, names in os.walk(UPSTREAM_TESTS):
                 for n in sorted(names):

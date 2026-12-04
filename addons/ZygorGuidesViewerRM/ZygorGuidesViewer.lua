@@ -1226,9 +1226,41 @@ me.startups = {}
 
 -- Auto-sell grey items and auto-repair when visiting a merchant
 tinsert(me.startups, {"AutoSellRepair", function(self)
+	-- coa-zygor: low-level characters are often short on gold, so below the level set in the options (Gear
+	-- Advisor > Vendor & Convenience, 30 by default) auto-repair asks first. "Not now" stops asking until the
+	-- next login or /reload; closing the vendor only closes the question.
+	local notNow = false
+	local function Repair(cost)
+		RepairAllItems()
+		ZGV:Print("Repaired all items for " .. ZGV.GetMoneyString(cost))
+	end
+	local function AsksFirst()
+		local p = ZGV.db.profile
+		return p.autorepair_ask and UnitLevel("player") < (tonumber(p.autorepair_ask_level) or 30)
+	end
+	StaticPopupDialogs["ZYGOR_COA_AUTOREPAIR"] = {
+		text = "",
+		button1 = "Repair",
+		button2 = "Not now",
+		OnAccept = function()
+			local cost = CanMerchantRepair() and GetRepairAllCost() or 0
+			if cost > 0 and cost <= GetMoney() then Repair(cost) end
+		end,
+		OnCancel = function(_, _, reason)
+			if reason == "clicked" then notNow = true end -- "Not now" or Escape
+		end,
+		timeout = 0,
+		hideOnEscape = 1,
+	}
+
 	local merchantFrame = CreateFrame("Frame")
 	merchantFrame:RegisterEvent("MERCHANT_SHOW")
-	merchantFrame:SetScript("OnEvent", function()
+	merchantFrame:RegisterEvent("MERCHANT_CLOSED")
+	merchantFrame:SetScript("OnEvent", function(_, event)
+		if event == "MERCHANT_CLOSED" then
+			StaticPopup_Hide("ZYGOR_COA_AUTOREPAIR")
+			return
+		end
 		-- Auto-sell grey items
 		if ZGV.db.profile.autosellgrey then
 			local totalSold = 0
@@ -1254,8 +1286,14 @@ tinsert(me.startups, {"AutoSellRepair", function(self)
 		if ZGV.db.profile.autorepair and ZGV.db.profile.autorepair > 1 and CanMerchantRepair() then
 			local cost = GetRepairAllCost()
 			if cost > 0 and cost <= GetMoney() then
-				RepairAllItems()
-				ZGV:Print("Repaired all items for " .. ZGV.GetMoneyString(cost))
+				if not AsksFirst() then
+					Repair(cost)
+				elseif not notNow then
+					StaticPopupDialogs["ZYGOR_COA_AUTOREPAIR"].text = "Zygor auto-repair\n\nRepair all your gear for %s?\nYou have %s.\n\n"
+						.. "|cff999999Zygor asks first below level " .. (tonumber(ZGV.db.profile.autorepair_ask_level) or 30)
+						.. ". Change this in Zygor Options > Gear Advisor.|r"
+					StaticPopup_Show("ZYGOR_COA_AUTOREPAIR", ZGV.GetMoneyString(cost), ZGV.GetMoneyString(GetMoney()))
+				end
 			end
 		end
 	end)

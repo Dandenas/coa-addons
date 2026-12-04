@@ -9,7 +9,7 @@ local LQ = me.LQ
 local LS = me.LS
 local DL = me.DL
 
-local COA_VERSION = "1.3.0" -- coa-zygor release: change this with every release
+local COA_VERSION = "1.3.1" -- coa-zygor release: change this with every release
 me.coaVersion = COA_VERSION
 
 local function GetClassTagFromID(classID)
@@ -261,6 +261,8 @@ function me:Options_RegisterDefaults()
 			-- Auto-sell grey items & auto-repair
 			autosellgrey = true,
 			autorepair = 2, -- 1=off, 2=own gold, 3=guild then own, 4=own then guild
+			autorepair_ask = true, -- coa-zygor: below autorepair_ask_level, auto-repair asks first
+			autorepair_ask_level = 30,
 
 		}
 	})
@@ -1401,6 +1403,15 @@ function me:Options_DefineOptions()
 				type = "execute",
 				func = function() ZGV:BugReport() end,
 				order = 2.1,
+				width = "full",
+			},
+			-- coa-zygor: performance profiler window (CoAProfiler.lua)
+			profiler = {
+				name = "Open Profiler",
+				desc = "Opens a window that times Zygor's own functions while you play. If the game lags with Zygor, open it, do what lags, then send a screenshot or use Copy. Nothing is timed until it opens, and closing it removes the timing. Also: /zperf",
+				type = "execute",
+				func = function() if ZGV.CoAProfiler then ZGV.CoAProfiler:Open() end end,
+				order = 2.2,
 				width = "full",
 			},
 			diag = {
@@ -2782,6 +2793,19 @@ function me:Options_DefineOptions()
 				width = "full",
 				disabled = function() return not self.db.profile.autogear end,
 			},
+			-- coa-zygor: a switch for the existing keep-heirlooms setting (on by default, no switch upstream)
+			autogear_keepheirlooms = {
+				order = 4.05,
+				name = "Keep Heirlooms Equipped",
+				desc = "Don't suggest replacing an equipped heirloom with a regular item. Turn this off to score heirlooms like any other item: a better regular item can replace them, and heirlooms in your bags are no longer suggested over better gear.",
+				type = "toggle",
+				width = "full",
+				set = function(i,v)
+					Setter_Simple(i,v)
+					if ZGV.ItemScore and ZGV.ItemScore.ScheduleEquipRescore then ZGV.ItemScore:ScheduleEquipRescore() end
+				end,
+				disabled = function() return not self.db.profile.autogear end,
+			},
 			masterloot_notices = {
 				order = 4.1,
 				name = "Show Master Loot Upgrade Notices",
@@ -2822,6 +2846,26 @@ function me:Options_DefineOptions()
 					[4] = "Own gold first, then guild",
 				},
 				width = "double",
+			},
+			-- coa-zygor: low-level characters are often short on gold, so auto-repair can ask first below a level
+			autorepair_ask = {
+				order = 8.1,
+				name = "Ask Before Auto-repair at Low Level",
+				desc = "Below the level set here, auto-repair shows the cost and your gold and asks first, because low-level characters are often short on gold. From that level on it repairs as before. The setting stays on, so every new character is asked again until it reaches the level.",
+				type = "toggle",
+				width = "full",
+				disabled = function() return (tonumber(self.db.profile.autorepair) or 1) <= 1 end,
+			},
+			autorepair_ask_level = {
+				order = 8.2,
+				name = "Ask Below Level",
+				desc = "Auto-repair asks first on characters below this level.",
+				type = "range",
+				min = 2,
+				max = 60,
+				step = 1,
+				width = "double",
+				disabled = function() return (tonumber(self.db.profile.autorepair) or 1) <= 1 or not self.db.profile.autorepair_ask end,
 			},
 			sources_desc = {
 				order = 9,

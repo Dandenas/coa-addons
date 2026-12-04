@@ -3,7 +3,7 @@
 Inputs (in this folder):
   data.js     https://ascensionsidekick.com/data.js  (refresh with: curl -sSL -o data.js https://ascensionsidekick.com/data.js)
   nodes.tsv   the live CoA tree (ID, name, class, tab, spells, shape, parents, AE cost, TE cost, grant level, row
-              gate) from the client's CharacterAdvancement.dbc, by dump_nodes_dbc.py
+              gate, choice slot) from the client's CharacterAdvancement.dbc, by dump_nodes_dbc.py
   spells.tsv  name + description of every spell on those nodes (Spell.dbc), also by dump_nodes_dbc.py
   nodes-20261001.tsv  the 10/01 dump of the old CoATalentNodeData.lua (dump_nodes.lua), for its spell IDs
   aliases.tsv spec tab aliases (class file, internal tab name, display name) dumped by dump_aliases.lua
@@ -16,7 +16,8 @@ takes a talent that hangs from one already taken: a move that lands where the bu
 (fix_unreachable_moves), build-fixes.tsv is applied, free talents a pick hangs from are added
 (add_free_parents) and picks wait for their parent and for their row to open (order_path: a row needs 0, 8
 or 23 points spent in its tree first). Data.lua is only written when every pick can be reached, every row is
-open in time and every build fits in 26 ability + 25 talent points. Every change is listed in resolve-report.txt.
+open in time, no build takes two talents from one choice slot (the game takes only one of them) and every build
+fits in 26 ability + 25 talent points. Every change is listed in resolve-report.txt.
 
   python build_ztacoa_data.py <output Data.lua>
 """
@@ -36,13 +37,14 @@ def read_nodes(path):
         nd = {'name': n, 'classFile': c, 'tab': tab, 'spells': [int(x) for x in sp.split(',') if x]}
         if len(f) >= 10:  # dump_nodes_dbc.py since 12/03
             nd.update(parents=[int(x) for x in f[6].split(',') if x], ae=int(f[7]), te=int(f[8]), grant=int(f[9]),
-                      gate=int(f[10]) if len(f) > 10 else None)
+                      gate=int(f[10]) if len(f) > 10 else None, choice=int(f[11]) if len(f) > 11 else None)
         out.setdefault(int(i), nd)
     return out
 
 
 nodes = read_nodes('nodes.tsv')               # the live tree
 assert all(nd.get('gate') is not None for nd in nodes.values()), 'nodes.tsv has no row gates: rerun dump_nodes_dbc.py'
+assert all(nd.get('choice') is not None for nd in nodes.values()), 'nodes.tsv has no choice slots: rerun dump_nodes_dbc.py'
 old_nodes = read_nodes('nodes-20261001.tsv')  # 10/01: only its spell IDs are used
 spells = {}
 for line in open('spells.tsv', encoding='utf-8', errors='replace'):
@@ -282,6 +284,15 @@ def check_build(paths, label):
                                     'before it' % (label, path, shown(x), n, nodes[n]['gate'], spent))
             have.add(n)
             spent += cost(n)
+    taken = {}  # (tab, choice slot) -> the first node the build takes there
+    for e in paths.values():
+        for x in e:
+            n = x['node']
+            if nodes[n]['choice']:
+                first = taken.setdefault((nodes[n]['tab'], nodes[n]['choice']), n)
+                if first != n:
+                    problems.append('%s: %s (node %d) and %s (node %d) share one choice slot in the tree; the game takes '
+                                    'only one of them' % (label, live_name(first), first, live_name(n), n))
     ae = sum(nodes[x['node']]['ae'] for e in paths.values() for x in e)
     te = sum(nodes[x['node']]['te'] for e in paths.values() for x in e)
     if ae > 26 or te > 25:
