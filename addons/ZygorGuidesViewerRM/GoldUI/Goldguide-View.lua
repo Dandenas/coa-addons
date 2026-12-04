@@ -296,6 +296,9 @@ function Goldguide:CreateMainFrame()
 			:SetScript("OnClick", function() Goldguide:ToggleHelpPage() end)
 			.__END
 		ZGV.ButtonSets.TitleButtons.QUESTION:AssignToButton(MF.HeaderFrame.help)
+		-- coa-zygor: hidden because its tutorials were written for retail (auto-scanning etc.). To show it again:
+		-- /run ZygorGuidesViewer.db.profile.gold_show_help=true  then /reload
+		if not ZGV.db.profile.gold_show_help then MF.HeaderFrame.help:Hide() end
 
 		MF.HeaderFrame.Tabs = {}
 

@@ -109,11 +109,43 @@ if not ZGV.CreateFrameWithBG then
 	end
 end
 
--- IsItemBound: check if item is soulbound
+-- IsItemBound: true for bag items the auction house won't take (soulbound, account bound, quest, conjured).
+-- coa-zygor: was a stub that always said false. 3.3.5 has no API for this, so the slot's tooltip is read
+-- once and remembered until the bags change (ZGV.ClearItemBoundCache, called on BAG_UPDATE).
 if not ZGV.IsItemBound then
+	local scanTip
+	local boundCache = {}
+	local NOT_AUCTIONABLE = {}
+	for _,key in ipairs({"ITEM_SOULBOUND","ITEM_ACCOUNTBOUND","ITEM_BIND_TO_ACCOUNT","ITEM_BIND_QUEST","ITEM_CONJURED"}) do
+		if _G[key] then NOT_AUCTIONABLE[_G[key]] = true end
+	end
+
 	function ZGV.IsItemBound(bag, slot)
-		-- Simple check using tooltip scanning
-		return false -- conservative default
+		local link = GetContainerItemLink(bag, slot)
+		if not link then return false end
+		local key = bag*1000 + slot
+		local cached = boundCache[key]
+		if cached and cached.link==link then return cached.bound end
+
+		if not scanTip then
+			scanTip = CreateFrame("GameTooltip", "ZygorGoldBindScanTip", nil, "GameTooltipTemplate")
+		end
+		scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+		scanTip:ClearLines()
+		scanTip:SetBagItem(bag, slot)
+		local bound = false
+		for i = 2, math.min(scanTip:NumLines(), 6) do
+			local line = _G["ZygorGoldBindScanTipTextLeft"..i]
+			local text = line and line:GetText()
+			if text and NOT_AUCTIONABLE[text] then bound = true break end
+		end
+		scanTip:Hide()
+		boundCache[key] = { link=link, bound=bound }
+		return bound
+	end
+
+	function ZGV.ClearItemBoundCache()
+		for k in pairs(boundCache) do boundCache[k] = nil end
 	end
 end
 

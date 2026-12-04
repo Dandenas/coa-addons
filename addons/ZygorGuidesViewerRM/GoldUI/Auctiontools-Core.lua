@@ -285,6 +285,7 @@ function Appraiser:IsInCurrentDeals(id)
 	return false
 end
 
+-- "Quick Scan" button: the one-request scan (coa-zygor; it used to run the page scan).
 function Appraiser:ScanAll()
 	if ZGVG.Scan:BlockNeutral() then return end
 
@@ -293,8 +294,15 @@ function Appraiser:ScanAll()
 	if not ZGVG.Scan:CanScanFast() then
 		if self.ActiveTab == "Inventory" then Appraiser:StartManualScan() end
 	else
-		Appraiser:Scan("scanfast")
+		ZGVG.Scan:ConfirmScan(function() Appraiser:Scan("getall") end)
 	end
+end
+
+-- coa-zygor: "Full Scan" button: the whole house page by page; not held back by the Quick Scan's 15 minutes.
+function Appraiser:ScanPages()
+	if ZGVG.Scan:BlockNeutral() then return end
+	if ZGVG.Scan.state~="SS_IDLE" then return end
+	ZGVG.Scan:ConfirmScan(function() Appraiser:Scan("scanfast") end)
 end
 
 function Appraiser:Scan(mode)
@@ -302,8 +310,8 @@ function Appraiser:Scan(mode)
 	Appraiser.SellingInProgress = false
 	Appraiser.InventoryItems = Appraiser.InventoryItems or {}
 
-	if (mode=="scanfast" or not mode) and ZGVG.Scan:CanScanFast() then
-		ZGVG.Scan:ScanFast()
+	if (mode=="getall" and ZGVG.Scan:CanScanFast() and ZGVG.Scan:ScanGetAll())
+	or ((mode=="scanfast" or not mode) and ZGVG.Scan:ScanFast()) then
 		Appraiser:UpdateScannedList()
 		Appraiser.DoneDeals = {}
 		self:UpdateProgressBar()
@@ -670,6 +678,13 @@ end
 
 function Appraiser.EventHandler(frame, event, ...)
  	local self=Appraiser
+	if event=="BAG_UPDATE" then
+		-- coa-zygor: 3.3.5 has no BAG_UPDATE_DELAYED, so the Sell list only refreshed by chance (~15 s).
+		-- BAG_UPDATE comes in bursts; UpdateHandler refreshes once they stop. Noted even while hidden.
+		Appraiser.bagsChangedAt = GetTime()
+		if ZGV.ClearItemBoundCache then ZGV.ClearItemBoundCache() end
+		return
+	end
 	if event=="AUCTION_HOUSE_SHOW" then
 		Appraiser:MakeOptionsButton()
 		if not ZGV.db.profile.auction_enable then return end
@@ -863,7 +878,13 @@ local function UpdateHandler(frame, elapsed)
 
 	self.MainFrame:SetFrameLevel(AuctionFrame:GetFrameLevel()+1)
 
-	if self.manualScanNextItem then 
+	if self.bagsChangedAt and GetTime()-self.bagsChangedAt>=0.2 and not self.SellingInProgress then  -- coa-zygor
+		self.bagsChangedAt = nil
+		self:GetInventoryItems("clearcache")
+		self.needToUpdate = true
+	end
+
+	if self.manualScanNextItem then
 		self:ScanNextItem() 
 	end
 
@@ -939,13 +960,16 @@ function Appraiser:CreateTrackerFrame()
 	Appraiser.Events:RegisterEvent("AUCTION_OWNED_LIST_UPDATE")
 	Appraiser.Events:RegisterEvent("NEW_AUCTION_UPDATE")
 	Appraiser.Events:RegisterEvent("BAG_UPDATE_DELAYED")
+	Appraiser.Events:RegisterEvent("BAG_UPDATE")  -- coa-zygor: the 3.3.5 event (see EventHandler)
 	Appraiser.Events:RegisterEvent("CHAT_MSG_SYSTEM")
 	Appraiser.Events:RegisterEvent("UI_ERROR_MESSAGE")
 	Appraiser.Events:RegisterEvent("AUCTION_MULTISELL_START")
 	Appraiser.Events:RegisterEvent("AUCTION_MULTISELL_UPDATE")
 	Appraiser.Events:RegisterEvent("AUCTION_MULTISELL_FAILURE")
-	ZGV:AddMessageHandler("ZGV_GOLD_SCANNED",Appraiser.EventHandler)
-	ZGV:AddMessageHandler("ZGV_SS_STATE_CHANGE",Appraiser.EventHandler)
+	-- coa-zygor: this port's ZGV:SendMessage passes only a message's arguments, not its name, so this
+	-- handler (written for retail's frame, event, ... form) never matched. Pass the name ourselves.
+	ZGV:AddMessageHandler("ZGV_GOLD_SCANNED",function(...) Appraiser.EventHandler(nil,"ZGV_GOLD_SCANNED",...) end)
+	ZGV:AddMessageHandler("ZGV_SS_STATE_CHANGE",function(...) Appraiser.EventHandler(nil,"ZGV_SS_STATE_CHANGE",...) end)
 	Appraiser.Events:SetScript("OnEvent",Appraiser.EventHandler)
 	Appraiser.Events:SetScript("OnUpdate",UpdateHandler)
 

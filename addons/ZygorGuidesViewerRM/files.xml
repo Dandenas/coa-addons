@@ -55,6 +55,7 @@
 	<Include file="PointerMarkerTemplates.xml" />
 
 	<Script file="Foglight.lua"/>
+	<Script file="FoglightCoAData.lua"/>
 	<Script file="MapCoords.lua"/>
 
 	<Include file="MapSpotMarkerTemplates.xml" />

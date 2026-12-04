@@ -67,7 +67,7 @@ function Goldguide:InitialiseCraftingChores()
 	if ZGV.IsClassic or ZGV.IsClassicTBC or ZGV.IsClassicWOTLK then
 		local allRecipes = ZygorGuidesViewer and ZygorGuidesViewer.Professions and ZygorGuidesViewer.Professions.AllRecipes or {}
 		for skillid,recipelist in pairs(allRecipes) do
-			if Goldguide.SkillLevels[skillid]>0 then
+			if (Goldguide.SkillLevels[skillid] or 0)>0 then  -- coa-zygor: recipes can be known before the skill level is
 				for _,recipe in pairs(recipelist) do
 					recipe.reagentcount=nil
 					Crafting:New(recipe)
@@ -234,7 +234,10 @@ function Crafting:IsValidChore()
 	-- 0 is All proffs
 	if ZGV.db.profile.gold_crafting_type~=0 and ZGV.db.profile.gold_crafting_type~=self.skill then return false,"type filter" end
 
-	local valid_level = Goldguide.SkillLevels[self.skill] and Goldguide.RecipeLevels[self.spell] and Goldguide.SkillLevels[self.skill] > Goldguide.RecipeLevels[self.spell]
+	-- coa-zygor: a recipe the character knows can always be crafted. 3.3.5 doesn't say what skill a recipe
+	-- needs (Profession.lua records 1), and recipes recorded after login had no level until /reload, so the
+	-- check hid every known recipe at skill 1, and all of them until a /reload.
+	local valid_level = self.learned or (Goldguide.SkillLevels[self.skill] and Goldguide.RecipeLevels[self.spell] and Goldguide.SkillLevels[self.skill] > Goldguide.RecipeLevels[self.spell])
 
 	if ZGV.db.profile.gold_crafting_mode>=2 then
 		if not valid_level then return false,"above skill level, not browseable" end

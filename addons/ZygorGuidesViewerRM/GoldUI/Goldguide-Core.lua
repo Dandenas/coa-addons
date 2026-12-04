@@ -495,7 +495,8 @@ function Goldguide:Initialise()
 
 	if ZGV.db.global.gold_info_pages then Goldguide.ShowInfoPage=true end
 
-	ZGV:AddMessageHandler("ZGV_GOLD_SCANNED",Goldguide.MainFrame_EventHandler)
+	-- coa-zygor: pass the message name, which this port's ZGV:SendMessage leaves out (see Auctiontools-Core.lua)
+	ZGV:AddMessageHandler("ZGV_GOLD_SCANNED",function(...) Goldguide.MainFrame_EventHandler(nil,"ZGV_GOLD_SCANNED",...) end)
 	ZGV:AddEventHandler("MODIFIER_STATE_CHANGED",Goldguide.MainFrame_EventHandler)
 
 	Goldguide.initialized = true

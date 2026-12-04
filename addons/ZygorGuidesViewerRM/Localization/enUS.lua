@@ -980,11 +980,6 @@ ZygorGuidesViewer_L("Main", "enUS", function() return {
 	["gold_auc_final2_sum"] = "Use the Buy tab to review items selected from the Auctions list before purchasing them.",
 	["gold_auc_final3_header"] = "06-3) Review the Inventory tab",
 	["gold_auc_final3_sum"] = "Use the Inventory tab to track items you've bought and prepare them for resale.",
-	["gold_app_no_goldguide"] = "You don't have the full Gold Guide installed. No trend data is available.",
-	["gold_app_no_scan_data"] = "Current prices unknown. Please scan the Auction House to collect data.",
-	["gold_app_no_servertrends"] = "No trend data for this realm. Use client to download it.",
-	["gold_app_old_scan_data"] = "Speak with an Auctioneer and Scan to update.",
-	["gold_app_old_servertrends"] = "Trend data is out of date (%s). Use client to update it.",
 
 } end)
 

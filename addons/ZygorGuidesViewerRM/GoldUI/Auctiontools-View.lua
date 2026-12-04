@@ -233,16 +233,23 @@ function Appraiser:CreateMainFrame()
 		:SetSize(95,20)
 		:SetPoint("BOTTOMRIGHT",MF.FooterFrame ,"TOPRIGHT", -10, 7)
 		:SetFont(FONT,12)
-		:SetText("Full Scan")
+		:SetText("Quick Scan")
 		:SetScript("OnClick", function(self) Appraiser:ScanAll() end)
-		:SetScript("OnEnter",function(self) 
-			CHAIN(GameTooltip):SetOwner(self, "ANCHOR_TOP") 
-			:SetText(self.tooltip or "Scan the whole Auction House. May take some time.") 
-			:Show() 
-			end)
+		:SetScript("OnEnter",function(self) Appraiser:ShowScanTooltip(self) end)  -- coa-zygor: adds the addon warning
 		:SetScript("OnLeave",function(self) GameTooltip:Hide() end)
 	.__END
 	MF.ScanButton.tooltip = "Scan the whole Auction House. May take some time."
+
+	-- coa-zygor: page-by-page Full Scan beside the Quick Scan; it has no 15 minute wait
+	MF.PageScanButton = CHAIN(ui:Create("Button",MF.FooterFrame ))
+		:SetSize(95,20)
+		:SetPoint("RIGHT",MF.ScanButton,"LEFT", -5, 0)
+		:SetFont(FONT,12)
+		:SetText("Full Scan")
+		:SetScript("OnClick", function(self) Appraiser:ScanPages() end)
+		:SetScript("OnEnter",function(self) Appraiser:ShowScanTooltip(self) end)
+		:SetScript("OnLeave",function(self) GameTooltip:Hide() end)
+	.__END
 
 	Appraiser.Inventory_Frame = self:MakeInventoryTable()
 	Appraiser.Buy_Frame = self:MakeBuyTable()
@@ -622,17 +629,34 @@ function Appraiser:UpdateButtonStates()
 
 	local MF = self.MainFrame
 	local scanButton = MF.ScanButton
+	local pageButton = MF.PageScanButton
 	local Scan = ZGV.Gold.Scan
 	local canFast = Scan:CanScanFast()
 	local busy = Scan.state~="SS_IDLE" and Scan.state~="SS_OUT" and Scan.state~="SS_MESSAGE"
-	local function setButtonEnabled(enabled)
-		if scanButton.EnableIf then
-			scanButton:EnableIf(enabled)
+	local function setEnabled(button,enabled)
+		if button.EnableIf then
+			button:EnableIf(enabled)
 		elseif enabled then
-			scanButton:Enable()
+			button:Enable()
 		else
-			scanButton:Disable()
+			button:Disable()
 		end
+	end
+	local function setButtonEnabled(enabled) setEnabled(scanButton,enabled) end
+
+	-- coa-zygor: page-by-page Full Scan button, and the addon warning on both tooltips
+	local warning = Scan:GetConflictWarning()
+	scanButton.warning, pageButton.warning = warning, warning
+	local pageOK = not busy and not Scan:BlockNeutral()
+	setEnabled(pageButton,pageOK)
+	pageButton:SetTextColor(1,1,1,pageOK and 1 or 0.5)
+	pageButton:SetAlpha(pageOK and 1 or 0.7)
+	if Scan:BlockNeutral() then
+		pageButton.tooltip = "Scanning is disabled on neutral Auction House."
+	elseif busy then
+		pageButton.tooltip = "Auction scan already in progress."
+	else
+		pageButton.tooltip = "Scan the whole Auction House page by page. Slower than Quick Scan, but there is no 15 minute wait between scans."
 	end
 
 	setButtonEnabled(not busy)
@@ -649,24 +673,42 @@ function Appraiser:UpdateButtonStates()
 		scanButton.tooltip = "Auction scan already in progress."
 		scanButton:SetText("Scanning")
 	elseif canFast then
-		scanButton.tooltip = "Scan the whole Auction House. May take some time."
-		scanButton:SetText("Full Scan")
+		scanButton.tooltip = "Scan the whole Auction House in one request. The game allows this once every 15 minutes."
+		scanButton:SetText("Quick Scan")
 	else
+		local wait = Scan:GetFullScanWait()
+		local when = wait and ("Quick Scan is available again in about %d min."):format(wait)
+			or "Quick Scan is not available yet (the game allows one every 15 minutes)."
 		if self.ActiveTab == "Inventory" then
-			scanButton.tooltip = "Run refresh scan for all visible inventory items."
+			scanButton.tooltip = "Run refresh scan for all visible inventory items.\n" .. when
 			scanButton:SetText("Appraise all")
 		else
-			scanButton.tooltip = "Full scan is not possible at this time."
-			scanButton:SetText("Full Scan")
+			scanButton.tooltip = when .. " Full Scan works now."
+			scanButton:SetText("Quick Scan")
 			scanButton:SetTextColor(1,1,1,0.5)
 			setButtonEnabled(false)
 			scanButton:SetAlpha(0.7)
 		end
 	end
 
-	if GameTooltip:IsVisible() and GameTooltip:GetOwner()==scanButton then
-		GameTooltip:SetText(scanButton.tooltip)
+	if GameTooltip:IsVisible() and (GameTooltip:GetOwner()==scanButton or GameTooltip:GetOwner()==pageButton) then
+		self:FillScanTooltip(GameTooltip:GetOwner())
 	end
+end
+
+-- coa-zygor: scan button tooltip, with the warning about addons that also process every search.
+function Appraiser:FillScanTooltip(button)
+	GameTooltip:SetText(button.tooltip or "", 1, 1, 1, 1, true)
+	if button.warning then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(button.warning, 1, 0.5, 0, true)
+	end
+	GameTooltip:Show()
+end
+
+function Appraiser:ShowScanTooltip(button)
+	GameTooltip:SetOwner(button, "ANCHOR_TOP")
+	self:FillScanTooltip(button)
 end
 
 local last_pages=0

@@ -18,6 +18,15 @@ Scan.QUERY_TIMEOUT = 15 -- increased for 3.3.5a page-by-page scanning
 Scan.RECEIVING_TIMEOUT = 15
 Scan.MESSAGE_TIME = 5
 
+-- coa-zygor: scan pacing. On items the game hadn't cached yet, the old page scan asked for each page
+-- about 5 times and stored the rows it already had again on every repeat (quantities came out ~4x).
+Scan.INFO_WAIT = 5              -- seconds to wait on one page for item details before going on without them
+Scan.INFO_RECHECK = 0.2         -- how often to look at the missing rows again while waiting
+Scan.MIN_QUERY_GAP = 0.25       -- at most 4 list searches a second (the server's limit is 5)
+Scan.GETALL_TIMEOUT = 120       -- seconds to wait for the answer to a Quick Scan
+Scan.GETALL_ROWS_PER_FRAME = 400
+Scan.GETALL_STALL = 10          -- a Quick Scan finishes without rows whose details haven't come for this long
+
 local Appraiser
 
 local yield=coroutine.yield
@@ -79,16 +88,105 @@ function Scan:ScanFast()
 	if ZGV.db.profile.quickscan and ZGV.L["opt_quickscan_warning"] then ZGV:Print(ZGV.L["opt_quickscan_warning"]) end
 
 	self.scan_page = 1
+	self.skipped_rows = 0
 
 	table.wipe(self.rawdata)
-	-- WoW 3.3.5a doesn't support getAll full scan, scan page by page instead
+	-- Full Scan: the whole house page by page. Scan:ScanGetAll is the one-request Quick Scan.
 	self.Proxy:PerformQuery("", nil, nil, 0, false, -1, false)
-	
+
 	self.scanning_fast = true
 	self:SetState("SS_QUERYING")
 	self.db.factionrealm.LastScan=time()
 	self.db.factionrealm.LastScanAvailable=time()
 	return true
+end
+
+-- coa-zygor: Quick Scan. The server answers getAll with the whole faction house in one list (no filters,
+-- capped at 55,000); the game allows one every 15 minutes (CanSendAuctionQuery's second value).
+function Scan:ScanGetAll()
+	local canOne,canMass = CanSendAuctionQuery()
+	if not canMass then return false,"quick scan not available yet" end
+	if self.state~="SS_IDLE" then return false,"state "..self.state.." not SS_IDLE" end
+
+	self.scan_only_one_page = false
+	self.get_links = not ZGV.db.profile.quickscan
+	self.scan_page = 1
+	self.skipped_rows = 0
+	self.getall = nil
+
+	table.wipe(self.rawdata)
+	self.Proxy:PerformQuery("", nil, nil, 0, false, -1, true)
+
+	self.scanning_fast = true
+	self:SetState("SS_QUERYING")
+	self.db.factionrealm.LastScan=time()
+	self.db.factionrealm.LastFullScan=time()
+	return true
+end
+
+-- Minutes until the next Quick Scan, estimated from the last one (nil if unknown).
+function Scan:GetFullScanWait()
+	local last = self.db and self.db.factionrealm.LastFullScan
+	if not last then return nil end
+	local left = MassScanInterval - (time()-last)
+	if left<=0 then return nil end
+	return math.ceil(left/60)
+end
+
+-- Paces list searches: the game's own readiness plus a minimum gap.
+function Scan:CanQueryNow()
+	return CanSendAuctionQuery() and GetTime()-(self.last_query_time or 0) >= self.MIN_QUERY_GAP
+end
+
+-- coa-zygor: addons that also process every auction search Zygor sends, because they replace the
+-- game's QueryAuctionItems. On 12/03 a scan with Auctioneer running froze the game for minutes and
+-- disconnected; the same scan without it finished. issecurevariable names whichever addon replaced it.
+local SEARCH_HOOK_LABELS = { ["Auc-Advanced"] = "Auctioneer (Auc-Advanced)" }
+
+function Scan:GetSearchHookers()
+	local found,seen = {},{}
+	local function add(addon)
+		local label = SEARCH_HOOK_LABELS[addon] or addon
+		if not seen[label] then seen[label]=true tinsert(found,label) end
+	end
+	if issecurevariable then
+		local secure,taintedBy = issecurevariable("QueryAuctionItems")
+		if not secure then add(taintedBy or "another addon") end
+	end
+	if AucAdvanced and AucAdvanced.Scan then add("Auc-Advanced") end
+	return found
+end
+
+local conflict_text,conflict_time
+function Scan:GetConflictWarning()  -- the auction window asks every frame, so the answer is kept for 5 s
+	if conflict_time and GetTime()-conflict_time<5 then return conflict_text end
+	conflict_time = GetTime()
+	conflict_text = nil
+	local list = self:GetSearchHookers()
+	if #list==0 then return nil end
+	local names = list[1]
+	if #list>1 then names = table.concat(list,", ",1,#list-1).." and "..list[#list] end
+	conflict_text = ("We recommend disabling %s while you scan with Zygor. %s also process%s every auction search, and running both can freeze the game long enough to disconnect you.")
+		:format(names, #list==1 and "It" or "They", #list==1 and "es" or "")
+	return conflict_text
+end
+
+StaticPopupDialogs["ZYGOR_GOLD_SCAN_CONFLICT"] = {
+	text = "Zygor Gold: recommended before scanning\n\n%s",
+	button1 = "Scan anyway",
+	button2 = CANCEL or "Cancel",
+	OnAccept = function(self,data) Scan.conflict_accepted = true  if data then data() end end,
+	timeout = 0,
+	whileDead = 1,
+	hideOnEscape = 1,
+}
+
+-- Runs start() now, or after the player answers the warning. "Scan anyway" is remembered until /reload.
+function Scan:ConfirmScan(start)
+	local warning = self:GetConflictWarning()
+	if not warning or self.conflict_accepted then return start() end
+	local dialog = StaticPopup_Show("ZYGOR_GOLD_SCAN_CONFLICT", warning)
+	if dialog then dialog.data = start else start() end
 end
 
 function Scan:ScanByName(name,itemid,options)
@@ -359,10 +457,12 @@ function Scan.EventHandler(frame,event,arg1,arg2)
 
 		--==
 
+		self.list_changed = true  -- coa-zygor: item details may have arrived; a waiting page scan looks again
+
 		if self.state=="SS_BUYING" then
 			self:SetState("SS_IDLE")
-		
-		elseif self.state=="SS_QUERYING" then
+
+		elseif self.state=="SS_QUERYING" and not self.Proxy:IsFullScan() then  -- coa-zygor: Quick Scan answers are picked up in Scan:Work
 			self:SetState("SS_SCANNING")
 			-- or (self.state=="SS_IDLE" and self:GetAuctionCount("list")>NUM_AUCTION_ITEMS_PER_PAGE) --leech  -- creates an infinite loop! ~~ Jeremiah
 				-- First of all, verify if the data is what we asked for!
@@ -488,8 +588,17 @@ function Scan:Work()
 		else
 			ZGV:Debug("Scan:Work Waiting for GetItemInfo " .. self.WAITFORII_callbacks.itemid)
 		end
+	elseif self.state=="SS_QUERYING" and self.Proxy:IsFullScan() then
+		-- coa-zygor: the Quick Scan's answer is the whole house as one list (batch == total). Polled rather than
+		-- waited for as an event: Auctioneer unregisters every frame's AUCTION_ITEM_LIST_UPDATE during a getAll.
+		local batch,total = GetNumAuctionItems("list")
+		if select(1,CanSendAuctionQuery()) and batch>0 and batch==total and GetTime()-self.last_scan_start_time>0.3 then
+			self:SetState("SS_SCANNING")
+		elseif GetTime()-self.last_scan_start_time > self.GETALL_TIMEOUT then
+			self:SetState("SS_MESSAGE",{kind="error",msg="Quick Scan got no answer. Full Scan still works."})
+		end
 	elseif self.state=="SS_QUERYING" then
-		if not self.Proxy:IsFullScan() and GetTime()-self.last_scan_start_time > self.QUERY_TIMEOUT then
+		if GetTime()-self.last_scan_start_time > self.QUERY_TIMEOUT then
 			-- Instead of giving up, try to recover by re-entering SCANNING to process any results we have
 			local batch, total = GetNumAuctionItems("list")
 			if batch and batch > 0 then
@@ -517,13 +626,21 @@ function Scan:Work()
 		return
 		--]]
 	elseif self.state=="SS_SCANNING" then
+		if self.Proxy:IsFullScan() then
+			self:ScanAuctionsGetAll()
+			return
+		end
+		-- coa-zygor: while a page waits for item details, look again on each list update or every INFO_RECHECK s
+		if self.rescan_at and GetTime()<self.rescan_at and not self.list_changed then return end
+		self.rescan_at = nil
+		self.list_changed = false
 		self:ScanAuctions()
 		return
 	elseif self.state=="SS_ANALYZING" then
 		self:AnalyzeAuctions("go")
 		return
 	elseif self.state=="SS_NEEDTOQUERY" then
-		if CanSendAuctionQuery() and self.queryfunc then
+		if self:CanQueryNow() and self.queryfunc then
 			ZGV:Debug("&scan Running queued query:")
 			self:queryfunc()
 			self:SetState("SS_QUERYING")
@@ -586,6 +703,80 @@ function Scan:PrepareBeforeScanning()
 	total_uniqueids = 0
 	wipe(rows_processed)
 	starting_row = 0
+	self.info_wait_start = GetTime()  -- coa-zygor: a new list arrived; start its wait for item details
+	self.rescan_at = nil
+end
+
+-- coa-zygor: true once this list has waited INFO_WAIT seconds; the rows still missing are then left out.
+function Scan:InfoWaitOver(missing)
+	if GetTime()-(self.info_wait_start or 0) < self.INFO_WAIT then
+		self.rescan_at = GetTime()+self.INFO_RECHECK
+		return false
+	end
+	self.skipped_rows = (self.skipped_rows or 0) + missing
+	return true
+end
+
+-- coa-zygor: reads a Quick Scan's list a few hundred rows per frame so the game keeps drawing. Rows whose
+-- item details haven't arrived are retried (on list updates, or every INFO_RECHECK s) until they arrive
+-- or none has arrived for GETALL_STALL seconds.
+function Scan:ScanAuctionsGetAll()
+	local batch = GetNumAuctionItems("list")
+	local g = self.getall
+	if not g then
+		g = { cursor=1, pending={}, lastProgress=GetTime(), retryAt=0 }
+		self.getall = g
+		table.wipe(self.rawdata)
+	end
+	local player_name = UnitName("player")
+	local budget = self.GETALL_ROWS_PER_FRAME
+	local t0 = debugprofilestop()
+
+	local function store(row)
+		local name, _, count, _, _, _, _, _, buyoutPrice, _, _, ownerName = GetAuctionItemInfo("list", row)
+		local link = GetAuctionItemLink("list", row)
+		local itemId = link and link~="" and tonumber(link:match("item:(%d+)"))
+		if not (name and name~="" and itemId) then return false end
+		if not self.get_links then link = "item:"..itemId end
+		tinsert(self.rawdata, "1^" .. row .. "^" .. itemId .. "^" .. (count or 1) .. "^" .. (buyoutPrice or 0) .. "^" .. link .. "^" .. (ownerName==player_name and 1 or 0))
+		g.lastProgress = GetTime()
+		return true
+	end
+
+	while g.cursor<=batch and budget>0 do
+		if not store(g.cursor) then tinsert(g.pending, g.cursor) end
+		g.cursor = g.cursor + 1
+		budget = budget - 1
+		if debugprofilestop()-t0 > 8 then budget = 0 end
+	end
+
+	if g.cursor>batch and #g.pending>0 and budget>0 and (self.list_changed or GetTime()>=g.retryAt) then
+		self.list_changed = false
+		g.retryAt = GetTime()+self.INFO_RECHECK
+		local later,failed = {},{}
+		for _,row in ipairs(g.pending) do
+			if budget>0 then
+				budget = budget - 1
+				if not store(row) then tinsert(failed,row) end
+			else
+				tinsert(later,row)
+			end
+		end
+		for _,row in ipairs(failed) do tinsert(later,row) end  -- rows not tried this time go first next time
+		g.pending = later
+	end
+
+	self.total_count = batch
+	self.scan_progress = batch>0 and ((g.cursor-1)-#g.pending)/batch or 1
+
+	if g.cursor>batch and (#g.pending==0 or GetTime()-g.lastProgress>self.GETALL_STALL) then
+		self.skipped_rows = #g.pending
+		self.getall = nil
+		self:SetState("SS_ANALYZING")
+		self:AnalyzeAuctions("reset")
+		self.data.wipe_me = true  -- a whole-house scan replaces today's prices
+		self.data.wipe_one = nil
+	end
 end
 
 local scanning_throttle_ms = 100 --ms
@@ -857,7 +1048,10 @@ function Scan:ScanAuctions()  -- in state: SS_SCANNING
 
 	elseif batch==NUM_AUCTION_ITEMS_PER_PAGE and (self.scan_page*NUM_AUCTION_ITEMS_PER_PAGE<total) and (self.queried_by_name or self.queried_by_partial_name or self.queried_by_link or self.scanning_fast) then
 
-		if hasNotAllCounter==0 then  self.scan_page = self.scan_page + 1  end
+		-- coa-zygor: rows still missing item details? Stay on this page and look again shortly; rows already
+		-- stored are skipped. Before, the page was asked for again and every row was stored a second time.
+		if hasNotAllCounter>0 and not self:InfoWaitOver(hasNotAllCounter) then return end
+		self.scan_page = self.scan_page + 1
 
 		local queryfunc = function(self)
 			local queryname = self.queried_by_name or self.queried_by_partial_name or self.queried_by_link or ""
@@ -867,7 +1061,7 @@ function Scan:ScanAuctions()  -- in state: SS_SCANNING
 			self:SetState("SS_QUERYING")
 		end
 
-		if CanSendAuctionQuery() then
+		if self:CanQueryNow() then
 			self:Debug("SlowScan for |cffffee00%s|r |cffffaa00running|r: got %d rows, %d total. %d in cycle: %d good, %d bad, %d unwanted, %d unique, %d have all info. This was page %d, going for next.",
 				self.queried_by_name, #self.rawdata,total,
 				rowsOnPage,
@@ -885,13 +1079,21 @@ function Scan:ScanAuctions()  -- in state: SS_SCANNING
 		end
 	else
 		-- end
+		if hasNotAllCounter>0 and not self:InfoWaitOver(hasNotAllCounter) then return end  -- coa-zygor: same wait on the last page
 		self:Debug("SlowScan for |cffffee00%s|r |cff88ff00OVER|r: got %d rows, %d total. %d in cycle: %d good, %d bad, %d unwanted, %d unique, %d had all info.",
 			self.queried_by_name, #self.rawdata,total,
 			rowsOnPage,
 			goodlinks,badlinks,unwanted,uniqueids,hasAllCounter)
 		self:SetState("SS_ANALYZING")
 		self:AnalyzeAuctions("reset")
-		self.data.wipe_one = saved_Id
+		if self.scanning_fast then
+			-- coa-zygor: a whole-house scan replaces today's prices. Before, a second scan on the same day
+			-- added its counts on top of the first (quantities doubled). Item searches still replace one item.
+			self.data.wipe_me = true
+			self.data.wipe_one = nil
+		else
+			self.data.wipe_one = saved_Id
+		end
 		wipe(rows_processed)
 	end
 
@@ -1083,18 +1285,26 @@ function Scan:AnalyzeAuctions(cmd)  -- Ugly Self-coroutine.
 	end
 
 
-	ZGV:SendMessage("ZGV_GOLD_SCANNED")
-
-	if ZGV.Goldguide then
-		ZGV.Goldguide:CalculateAllChores("refresh")
-	end
-
-	-- Generate trends from scan data (always in 3.3.5a since we can't do getAll full scans)
+	-- coa-zygor: trends first, because the chores read them (before, chores used the previous scan's
+	-- trends), and each heavy step on its own frame instead of all in one.
 	if self.scanning_fast or self.Proxy:IsFullScan() then
 		if ZGV.Gold.ServerTrends and ZGV.Gold.ServerTrends.GetTrendsFromScan then
 			ZGV.Gold.ServerTrends:GetTrendsFromScan("silent")
+			yield()
 		end
 	end
+
+	ZGV:SendMessage("ZGV_GOLD_SCANNED")  -- an open Gold Guide window recalculates its chores on this
+	yield()
+
+	if ZGV.Goldguide and not (ZGV.Goldguide.MainFrame and ZGV.Goldguide.MainFrame:IsShown()) then
+		ZGV.Goldguide:CalculateAllChores("refresh")
+	end
+
+	if self.scanning_fast and (self.skipped_rows or 0)>0 then
+		ZGV:Print(("Auction scan done. %d auctions were left out because the game had no item details for them yet; scan again later to include them."):format(self.skipped_rows))
+	end
+	self.skipped_rows = 0
 
 	if ZGVG.Scan.ResultCallback then ZGVG.Scan.ResultCallback() ZGVG.Scan.ResultCallback=nil end
 
@@ -1492,8 +1702,9 @@ end
 		ZGV:Debug("&scan |cffffaaffPerforming Query: \"|cffffffff%s|cffffaaff\", page |cffffddff%d|cffffaaff, exact? %s, all? %s",name,(page or 0)+1,exactMatch and "YES" or "no", getAll and "YES" or "no")
 
 		-- WoW 3.3.5a QueryAuctionItems signature:
-		-- QueryAuctionItems(name, minLevel, maxLevel, invTypeIndex, classIndex, subclassIndex, page, isUsable, qualityIndex)
-		-- Retail signature is different, so we adapt here.
+		-- QueryAuctionItems(name, minLevel, maxLevel, invTypeIndex, classIndex, subclassIndex, page, isUsable, qualityIndex, getAll)
+		-- Retail signature is different, so we adapt here. (exactMatch has no 3.3.5 equivalent.)
+		Scan.last_query_time = GetTime()  -- coa-zygor: for Scan:CanQueryNow
 		QueryAuctionItems(
 			name or "",           -- name
 			minLevel or "",       -- minLevel
@@ -1503,7 +1714,8 @@ end
 			nil,                  -- subclassIndex
 			tonumber(page) or 0,  -- page
 			isUsable or 0,        -- isUsable
-			qualityIndex or -1    -- qualityIndex
+			qualityIndex or -1,   -- qualityIndex
+			getAll and true or false  -- getAll (coa-zygor: was dropped, so the one-request scan went page by page)
 		)
 
 		self:UpdateDefaultUI()
@@ -1511,6 +1723,7 @@ end
 
 	function Scan.Proxy:GoToPage(page)
 		self.lastQuery:Set("page",page)
+		self.lastQuery:Set("getAll",false)  -- coa-zygor: a page flip must never repeat a Quick Scan request
 		self:PerformQuery(unpack(self.lastQuery))
 	end
 
